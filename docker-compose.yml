@@ -1,0 +1,7 @@
+services:
+  central-de-agentes:
+    container_name: central-de-agentes
+    build: .
+    ports:
+      - "5174:80"
+    restart: unless-stopped
