@@ -17,6 +17,28 @@ Em vez de amarrar agentes em grafos complexos para trabalho colaborativo, a Cent
 
 ---
 
+## Interface
+
+### Mesa Multiagente (`💬 Mesa / Chat`)
+
+Canal de conversa com `@menções`, painel lateral de **Skills** e **MCP Tools** à esquerda e inspeção do **Agente Selecionado** (skills vinculadas, ferramentas MCP e *System Prompt Compilado* em tempo real) à direita:
+
+![Mesa Multiagente — Chat, Skills, MCP Tools e System Prompt Compilado](./docs/images/mesa-chat.png)
+
+### Quadro Kanban (`📋 Kanban`)
+
+Gerenciamento de tarefas em colunas (**A Fazer**, **Aguardando**, **Em Execução**, **Qualidade**, **Concluídas**) com fila automática, agente de **QA** selecionável e exportação em JSON/Markdown:
+
+![Quadro Kanban com Fila e QA](./docs/images/kanban.png)
+
+### Configurações Local-First (`⚙️ Configs`)
+
+Configuração de **MCP SSE**, **GitHub Personal Token / Repositório**, **Endpoint OpenAI-compatível**, **API Key** e **System Prompts** — tudo salvo apenas no navegador:
+
+![Modal de Configurações Local-First](./docs/images/configs.png)
+
+---
+
 ## Como rodar
 
 ### 1. Localmente (Node.js 20+)
@@ -91,13 +113,37 @@ Para repositórios **públicos**, o token é opcional. Para conectar um reposit�
 
 ---
 
-## Ferramentas MCP (SSE)
+## Como adicionar Skills e Ferramentas MCP a um Agente
 
-1. Informe a URL base do seu servidor MCP SSE nas configurações (ex.: `http://localhost:3002`, o cliente conecta em `/sse`).
-2. As tools descobertas aparecem no painel lateral **🛠️ MCP TOOLS** — clique para vincular/desvincular por agente.
-3. Escolha o modo de execução em **⚙️ Configs → Modo de Tool Calling MCP**:
+Você pode personalizar cada agente separadamente direto pela interface da aba **💬 Mesa / Chat**, sem precisar editar código. As vinculações ficam salvas por agente no `localStorage` do navegador.
+
+### 1. Adicionando uma Skill a um Agente
+
+1. No painel direito (**🤖 AGENTE SELECIONADO**), clique no agente desejado (ex.: `arquiteto`).
+2. No painel esquerdo (**⚡ SKILLS (GITHUB)**), clique no card da skill que deseja ativar (ex.: `analise-critica`).
+3. A skill passa a aparecer como chip em **Skills Vinculadas** (`analise-critica ✕`) e o conteúdo do seu `SKILL.md` é injetado automaticamente no **System Prompt Compilado** daquele agente *(como mostrado no print da [Mesa Multiagente](#mesa-multiagente--mesa--chat))*.
+4. Para remover a skill do agente, basta clicar no chip `analise-critica ✕` dentro de **Skills Vinculadas**.
+
+> **Dica:** para usar suas próprias skills, crie arquivos `skills/<nome-da-skill>/SKILL.md` no seu repositório GitHub e clique em **🔄 Git Sync** no topo da tela.
+
+### 2. Adicionando Ferramentas MCP (SSE) a um Agente
+
+1. Abra **⚙️ Configs** e preencha **URL do Servidor MCP SSE** com o endereço base do seu servidor MCP (ex.: `http://localhost:3002` — o cliente conecta automaticamente em `/sse`).
+2. Escolha o **Modo de Tool Calling MCP**:
    - **Nativo (`bindTools`)**: recomendado para modelos com suporte nativo a *function calling*.
    - **XML (`<tool_call>`)**: ideal para modelos locais ou proxies que não expõem `tool_calls` estruturado (inclui fallback automático para JSON vazado no texto).
+3. Salve as configurações e clique em **🔄** na seção **🛠️ MCP TOOLS** (painel esquerdo) para descobrir as ferramentas expostas pelo servidor.
+4. No painel direito (**🤖 AGENTE SELECIONADO**), selecione o agente que deve ter acesso à ferramenta e clique no card da tool desejada em **🛠️ MCP TOOLS** para ativá-la:
+   - A tool fica destacada em ciano com o selo **Ativo**.
+   - Ela passa a aparecer como chip (`🛠️ nome_da_tool ✕`) em **Ferramentas MCP Nativas** no painel direito.
+   - Para desvincular, clique novamente no card da tool à esquerda ou no chip `✕` à direita.
+
+#### Exemplo ilustrativo
+
+Suponha que você rode um servidor MCP SSE local em `http://localhost:3002` expondo duas ferramentas: `buscar_documentacao` e `consultar_status`.
+
+- Ao clicar em **🔄** em **🛠️ MCP TOOLS**, as duas tools aparecem listadas no painel esquerdo.
+- Selecionando `@arquiteto` em **🤖 AGENTE SELECIONADO** e clicando em `buscar_documentacao`, apenas o `@arquiteto` recebe essa ferramenta no contexto e consegue invocá-la quando mencionado no chat, enquanto `@critico` e `@revisor` continuam sem acesso a ela.
 
 ---
 
