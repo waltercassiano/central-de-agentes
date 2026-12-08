@@ -355,18 +355,110 @@ export function extractAllToolCalls(text, allowedToolNames = []) {
   return jsonCalls;
 }
 
+function stripNonDirectiveContent(text = '') {
+  if (!text || typeof text !== 'string') return '';
+
+  // Remove explicitly bounded asset blocks first (including nested fences inside them)
+  let cleaned = text
+    .replace(
+      /\[(?:ASSET|ARQUIVO):\s*[^\]\r\n]+\][\s\S]*?(?:\[\/(?:ASSET|ARQUIVO)\]|\[(?:FIM_ASSET|END_ASSET)\])/gi,
+      ''
+    )
+    .replace(/<!--\s*ASSET:\s*[^>\r\n]+?-->[\s\S]*?<!--\s*\/ASSET\s*-->/gi, '');
+
+  // Remove fenced blocks (including nested fences inside file:/arquivo: blocks) and unfenced asset bodies
+  const lines = cleaned.split(/\r?\n/);
+  const keptLines = [];
+  let inFence = false;
+  let fenceIsExplicit = false;
+  let nestedDepth = 0;
+  let inUnfencedAsset = false;
+
+  for (const line of lines) {
+    if (inFence) {
+      if (fenceIsExplicit) {
+        const innerOpen = line.match(/^[ \t]*`{3,}([a-zA-Z0-9_+-][^\r\n`]*)$/);
+        if (innerOpen && !/^(?:file|arquivo):/i.test(innerOpen[1].trim())) {
+          nestedDepth++;
+          continue;
+        }
+        if (/^[ \t]*`{3,}[ \t]*$/.test(line)) {
+          if (nestedDepth > 0) {
+            nestedDepth--;
+            continue;
+          }
+          inFence = false;
+          fenceIsExplicit = false;
+          continue;
+        }
+        continue;
+      }
+
+      if (/^[ \t]*(?:`{3,}|~{3,})[ \t]*$/.test(line)) {
+        inFence = false;
+      }
+      continue;
+    }
+
+    if (inUnfencedAsset) {
+      if (
+        /^[ \t]*(?:\*\*)?\[(?:COMENTARIO|REPASSAR|STATUS|PRECISA_INSUMOS|QA):/i.test(line) ||
+        /^[ \t]*(?:\*\*)?\[\/?(?:ASSET|ARQUIVO)\]/i.test(line)
+      ) {
+        inUnfencedAsset = false;
+        // Fall through to keep directive lines like [COMENTARIO: ...]
+      } else {
+        continue;
+      }
+    }
+
+    const fenceOpen = line.match(/^[ \t]*(`{3,}|~{3,})([^\r\n`]*)$/);
+    if (fenceOpen) {
+      const header = (fenceOpen[2] || '').trim();
+      inFence = true;
+      fenceIsExplicit = /^(?:file|arquivo|[a-zA-Z0-9_-]+):[^\s"'`]+$/i.test(header);
+      nestedDepth = 0;
+      continue;
+    }
+
+    if (
+      /^[ \t]*(?:\*\*)?(?:\[(?:ASSET|ARQUIVO):\s*[^\]\r\n]+?\]|<!--\s*ASSET:\s*[^>\r\n]+?-->)(?:\*\*)?[ \t]*$/i.test(
+        line
+      )
+    ) {
+      inUnfencedAsset = true;
+      continue;
+    }
+
+    keptLines.push(line);
+  }
+
+  return keptLines.join('\n').replace(/`[^`\r\n]+`/g, '');
+}
+
+function isPlaceholderTaskTitle(title = '') {
+  const trimmed = String(title || '').trim();
+  if (!trimmed) return true;
+  if (/^[.\u2026\s_-]+$/.test(trimmed)) return true;
+  if (/^(?:t[ií]tulo(?:\s+da\s+tarefa)?|nome\s+da\s+tarefa)$/i.test(trimmed)) return true;
+  return false;
+}
+
 /**
  * Extracts [TAREFA: ...] commands embedded in agent messages.
  */
 export function extractTasksFromText(messageText, agentName) {
   if (!messageText) return [];
+  const sourceText = stripNonDirectiveContent(messageText);
   const taskRegex = /\[TAREFA:\s*([^|\]]+)(?:\|\s*ASSIGNEE:\s*([^|\]]+))?(?:\|\s*DESC:\s*([^\]]+))?\]/gi;
   const parsed = [];
   let match;
 
-  while ((match = taskRegex.exec(messageText)) !== null) {
+  while ((match = taskRegex.exec(sourceText)) !== null) {
+    const title = match[1].trim();
+    if (isPlaceholderTaskTitle(title)) continue;
     parsed.push({
-      title: match[1].trim(),
+      title,
       assignee: match[2] ? match[2].trim() : null,
       description: match[3] ? match[3].trim() : `Criada por @${agentName}`,
     });
@@ -380,13 +472,16 @@ export function extractTasksFromText(messageText, agentName) {
  */
 export function extractSubtasksFromText(messageText, agentName) {
   if (!messageText) return [];
+  const sourceText = stripNonDirectiveContent(messageText);
   const subRegex = /\[SUBTAREFA:\s*([^|\]]+)(?:\|\s*ASSIGNEE:\s*([^|\]]+))?(?:\|\s*DESC:\s*([^\]]+))?\]/gi;
   const parsed = [];
   let match;
 
-  while ((match = subRegex.exec(messageText)) !== null) {
+  while ((match = subRegex.exec(sourceText)) !== null) {
+    const title = match[1].trim();
+    if (isPlaceholderTaskTitle(title)) continue;
     parsed.push({
-      title: match[1].trim(),
+      title,
       assignee: match[2] ? match[2].trim() : null,
       description: match[3] ? match[3].trim() : `Sub-atividade criada por @${agentName}`,
     });

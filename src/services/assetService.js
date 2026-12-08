@@ -63,6 +63,26 @@ const LANG_TO_EXT = {
 const SMART_ASSET_TRIGGER_REGEX =
   /\b(asset|arquivo|file|html|css|svg|json|csv|script|relat[oó]rio|documento|markdown|codigo|c[oó]digo|template|planilha|gerar|exportar)\b/i;
 
+const SCRAPED_LANG_LABEL_REGEX =
+  /^(?:markdown|md|plain\s*text|plaintext|text|txt|snippet\s+de\s+c[óo]digo|c[óo]digo|code|writing|html|css|json|yaml|yml|xml|csv|svg|javascript|js|typescript|ts|jsx|tsx|python|py|bash|sh|shell|sql|copiar\s+c[óo]digo|copy\s+code)\s*$/i;
+
+const PLACEHOLDER_ASSET_NAMES = new Set(['nome-do-arquivo.ext']);
+
+const EXPLICIT_MARKER_LINE_REGEX =
+  /^[ \t]*(?:\*\*)?(?:<!--\s*ASSET:\s*([^>\r\n]+?)\s*-->|\[(?:ASSET|ARQUIVO):\s*([^\]\r\n]+?)\])(?:\*\*)?[ \t]*$/i;
+
+const UNFENCED_START_LINE_REGEX =
+  /^[ \t]*(?:\*\*)?(?:\[(?:ASSET|ARQUIVO):\s*([^\]\r\n]+?)\]|<!--\s*ASSET:\s*([^>\r\n]+?)\s*-->|(?:file|arquivo):([^\s"'`\]<>]+\.[a-zA-Z0-9]{1,10}))(?:\*\*)?[ \t]*$/i;
+
+const UNFENCED_END_LINE_REGEX =
+  /^[ \t]*(?:\*\*)?(?:\[\/(?:ASSET|ARQUIVO)\]|\[(?:FIM_ASSET|END_ASSET)\]|<!--\s*\/ASSET\s*-->)(?:\*\*)?[ \t]*$/i;
+
+const KANBAN_FOOTER_LINE_REGEX =
+  /^[ \t]*(?:\*\*)?(?:\[(?:COMENTARIO|REPASSAR|STATUS|PRECISA_INSUMOS|QA):|Coment[áa]rio\s+para\s+o\s+card\s*:?|Encaminhamento\s*:)/i;
+
+const TRAILING_DIRECTIVE_LINE_REGEX =
+  /^[ \t]*(?:\*\*)?(?:\[(?:COMENTARIO|REPASSAR|STATUS|PRECISA_INSUMOS|QA):|\[\/(?:ASSET|ARQUIVO)\]|\[(?:FIM_ASSET|END_ASSET)\]|<!--\s*\/ASSET\s*-->)/i;
+
 export function formatBytes(bytes = 0) {
   const num = Number(bytes) || 0;
   if (num < 1024) return `${num} B`;
@@ -175,48 +195,214 @@ export function extractAssetsFromText(text = '', { taskTitle = 'asset', taskDesc
     });
   };
 
-  // Scan fenced code blocks and check preceding marker lines
-  const fenceRegex = /```([^\r\n`]*)\r?\n([\s\S]*?)```/g;
+  // Pass A: Line-based fenced block scanner (supports nested fences inside explicit file blocks)
+  const lines = text.split(/\r?\n/);
+  const fencedLineFlags = new Array(lines.length).fill(false);
   const standardFences = [];
-  let match;
 
-  while ((match = fenceRegex.exec(text)) !== null) {
-    const header = (match[1] || '').trim();
-    const body = match[2] || '';
-    if (!body.trim()) continue;
+  const isPlaceholderName = (rawName) =>
+    PLACEHOLDER_ASSET_NAMES.has(sanitizeAssetFilename(rawName).toLowerCase());
 
-    let explicitName = '';
-    let lang = '';
-
-    // Patterns: file:name.ext | lang:name.ext | lang filename="name.ext"
-    const colonMatch = header.match(/^(?:file|arquivo|[a-zA-Z0-9_-]+):([^\s"'`]+)$/i);
-    const attrMatch = header.match(/filename\s*=\s*["']?([^"'\s`]+)["']?/i);
-
-    if (colonMatch) {
-      explicitName = colonMatch[1];
-      const prefix = header.split(':')[0].toLowerCase();
-      if (prefix !== 'file' && prefix !== 'arquivo') {
-        lang = prefix;
+  const trimTrailingDirectives = (bodyLines) => {
+    const cleaned = [...bodyLines];
+    while (cleaned.length > 0) {
+      const last = cleaned[cleaned.length - 1];
+      if (!last.trim() || TRAILING_DIRECTIVE_LINE_REGEX.test(last)) {
+        cleaned.pop();
+      } else {
+        break;
       }
-    } else if (attrMatch) {
-      explicitName = attrMatch[1];
-      lang = header.split(/\s+/)[0] || '';
-    } else {
-      // Check immediately preceding marker line: <!-- ASSET: name.ext --> or [ASSET: name.ext]
-      const before = text.slice(Math.max(0, match.index - 220), match.index);
-      const markerMatch = before.match(/(?:<!--\s*ASSET:\s*([^>\r\n]+?)\s*-->|\[ASSET:\s*([^\]\r\n]+?)\])\s*$/i);
-      if (markerMatch) {
-        explicitName = (markerMatch[1] || markerMatch[2] || '').trim();
+    }
+    return cleaned;
+  };
+
+  let inFence = false;
+  let fenceStartLine = -1;
+  let fenceIsExplicit = false;
+  let fenceExplicitName = '';
+  let fenceLang = '';
+  let fenceNestedDepth = 0;
+  let fenceBodyLines = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+
+    if (!inFence) {
+      const openMatch = line.match(/^[ \t]*(`{3,})([^\r\n`]*)$/);
+      if (!openMatch) continue;
+
+      const header = (openMatch[2] || '').trim();
+      let explicitName = '';
+      let lang = '';
+
+      const colonMatch = header.match(/^(?:file|arquivo|[a-zA-Z0-9_-]+):([^\s"'`]+)$/i);
+      const attrMatch = header.match(/filename\s*=\s*["']?([^"'\s`]+)["']?/i);
+
+      if (colonMatch) {
+        explicitName = colonMatch[1];
+        const prefix = header.split(':')[0].toLowerCase();
+        if (prefix !== 'file' && prefix !== 'arquivo') {
+          lang = prefix;
+        }
+      } else if (attrMatch) {
+        explicitName = attrMatch[1];
+        lang = header.split(/\s+/)[0] || '';
+      } else {
+        let skippedLabels = 0;
+        for (let k = i - 1; k >= 0; k--) {
+          const prevLine = lines[k];
+          if (!prevLine.trim()) continue;
+          if (skippedLabels < 2 && SCRAPED_LANG_LABEL_REGEX.test(prevLine.trim())) {
+            skippedLabels++;
+            continue;
+          }
+          const markerMatch = prevLine.match(EXPLICIT_MARKER_LINE_REGEX);
+          if (markerMatch) {
+            explicitName = (markerMatch[1] || markerMatch[2] || '').trim();
+          }
+          break;
+        }
+        lang = header.split(/\s+/)[0] || '';
       }
-      lang = header.split(/\s+/)[0] || '';
+
+      if (explicitName && isPlaceholderName(explicitName)) {
+        explicitName = '';
+      }
+
+      inFence = true;
+      fenceStartLine = i;
+      fenceIsExplicit = Boolean(explicitName);
+      fenceExplicitName = explicitName;
+      fenceLang = lang;
+      fenceNestedDepth = 0;
+      fenceBodyLines = [];
+      continue;
     }
 
-    if (explicitName) {
-      pushUnique(explicitName, body, guessMimeType(explicitName, lang));
+    if (fenceIsExplicit) {
+      const innerOpenMatch = line.match(/^[ \t]*`{3,}([a-zA-Z0-9_+-][^\r\n`]*)$/);
+      if (innerOpenMatch && !/^(?:file|arquivo):/i.test(innerOpenMatch[1].trim())) {
+        fenceNestedDepth++;
+        fenceBodyLines.push(line);
+        continue;
+      }
+
+      if (/^[ \t]*`{3,}[ \t]*$/.test(line)) {
+        if (fenceNestedDepth > 0) {
+          fenceNestedDepth--;
+          fenceBodyLines.push(line);
+          continue;
+        }
+
+        for (let k = fenceStartLine; k <= i; k++) {
+          fencedLineFlags[k] = true;
+        }
+        const body = fenceBodyLines.join('\n');
+        if (body.trim()) {
+          pushUnique(fenceExplicitName, body, guessMimeType(fenceExplicitName, fenceLang));
+        }
+        inFence = false;
+        continue;
+      }
+
+      fenceBodyLines.push(line);
+    } else if (/^[ \t]*`{3,}[ \t]*$/.test(line)) {
+      for (let k = fenceStartLine; k <= i; k++) {
+        fencedLineFlags[k] = true;
+      }
+      const body = fenceBodyLines.join('\n');
+      if (body.trim()) {
+        standardFences.push({ lang: fenceLang, body });
+      }
+      inFence = false;
     } else {
-      standardFences.push({ lang, body });
+      fenceBodyLines.push(line);
     }
   }
+
+  // Recover explicit fence if EOF was reached before closing backticks
+  if (inFence && fenceIsExplicit) {
+    for (let k = fenceStartLine; k < lines.length; k++) {
+      fencedLineFlags[k] = true;
+    }
+    const body = trimTrailingDirectives(fenceBodyLines).join('\n');
+    if (body.trim()) {
+      pushUnique(fenceExplicitName, body, guessMimeType(fenceExplicitName, fenceLang));
+    }
+  }
+
+  // Pass B: Unfenced explicit asset markers (for proxies that strip triple backticks)
+  for (let i = 0; i < lines.length; i++) {
+    if (fencedLineFlags[i]) continue;
+    const startMatch = lines[i].match(UNFENCED_START_LINE_REGEX);
+    if (!startMatch) continue;
+
+    const rawName = (startMatch[1] || startMatch[2] || startMatch[3] || '').trim();
+    const cleanName = sanitizeAssetFilename(rawName);
+    if (!cleanName || isPlaceholderName(cleanName) || seenNames.has(cleanName.toLowerCase())) {
+      continue;
+    }
+
+    const collected = [];
+    let hasExplicitEndTag = false;
+    let endIndex = lines.length - 1;
+
+    for (let j = i + 1; j < lines.length; j++) {
+      if (fencedLineFlags[j]) {
+        endIndex = j - 1;
+        break;
+      }
+      const candidateLine = lines[j];
+      if (UNFENCED_END_LINE_REGEX.test(candidateLine)) {
+        hasExplicitEndTag = true;
+        endIndex = j;
+        break;
+      }
+      if (UNFENCED_START_LINE_REGEX.test(candidateLine) || KANBAN_FOOTER_LINE_REGEX.test(candidateLine)) {
+        endIndex = j - 1;
+        break;
+      }
+      collected.push(candidateLine);
+    }
+
+    // Trim leading blank lines and up to 2 scraped UI code labels (e.g., "Markdown", "Copiar código")
+    let droppedLabels = 0;
+    while (collected.length > 0) {
+      const firstTrimmed = collected[0].trim();
+      if (!firstTrimmed) {
+        collected.shift();
+        continue;
+      }
+      if (droppedLabels < 2 && SCRAPED_LANG_LABEL_REGEX.test(firstTrimmed)) {
+        collected.shift();
+        droppedLabels++;
+        continue;
+      }
+      if (/^`{3,}[ \t]*$/.test(firstTrimmed)) {
+        collected.shift();
+        continue;
+      }
+      break;
+    }
+
+    while (collected.length > 0) {
+      const lastTrimmed = collected[collected.length - 1].trim();
+      if (!lastTrimmed || /^`{3,}[ \t]*$/.test(lastTrimmed)) {
+        collected.pop();
+      } else {
+        break;
+      }
+    }
+
+    const body = collected.join('\n');
+    const minLen = hasExplicitEndTag ? 1 : 10;
+    if (body.trim().length >= minLen) {
+      pushUnique(cleanName, body, guessMimeType(cleanName));
+    }
+    i = endIndex;
+  }
+
+  let match;
 
   // Embedded base64 image data URIs
   const dataUriRegex = /data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,([A-Za-z0-9+/=]+)/gi;
@@ -400,7 +586,7 @@ export async function deleteAssetsByTaskIds(taskIds = []) {
 
 export async function buildAssetsPromptContext(
   assets = [],
-  { maxCharsPerAsset = 8000, maxTotalChars = 14000 } = {}
+  { maxCharsPerAsset = 18000, maxTotalChars = 28000 } = {}
 ) {
   if (!Array.isArray(assets) || assets.length === 0) {
     return { summaryText: 'Nenhum asset anexado.', contentBlocksText: '' };

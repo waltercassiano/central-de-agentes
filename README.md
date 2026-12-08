@@ -1,5 +1,8 @@
 # Central de Agentes
 
+[![Security (SAST / SCA / DAST)](https://github.com/waltercassiano/central-de-agentes/actions/workflows/security.yml/badge.svg)](https://github.com/waltercassiano/central-de-agentes/actions/workflows/security.yml)
+[![Deploy to GitHub Pages](https://github.com/waltercassiano/central-de-agentes/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/waltercassiano/central-de-agentes/actions/workflows/deploy-pages.yml)
+
 Mesa multiagente **100% local-first no navegador** orientada a `@menções`, personas e skills em **Markdown no Git**, ferramentas **MCP via SSE** e **Kanban integrado** — sem precisar desenhar fluxogramas rígidos de caixinhas e setas.
 
 ---
@@ -11,9 +14,11 @@ Em vez de amarrar agentes em grafos complexos para trabalho colaborativo, a Cent
 - **Conversa orgânica por `@menções`**: chame `@arquiteto`, `@critico`, `@orquestrador` ou `@revisor` e deixe os agentes colaborarem entre si em encadeamento automático ou em modo **Debate**.
 - **Agentes & Skills em Markdown (`Agents.md` / `SKILL.md`)**: versionáveis no Git. Já vem com **4 agentes e 2 skills de demonstração** prontos ao abrir, e permite sincronizar qualquer repositório público ou privado do GitHub.
 - **MCP (Model Context Protocol) plugável por agente**: conecte um servidor MCP SSE e ative ferramentas individuais por agente com um clique. Suporta chamadas nativas (`bindTools`), modo **XML (`<tool_call>`)** e fallback automático para JSON.
-- **Kanban com Fila, Sub-tarefas, Assets e QA**: converta conclusões do chat em cards (`[TAREFA: ...]`), quebre demandas em `[SUBTAREFA: ...]`, gere arquivos embutidos (` ```file:...``` `) e rode auditoria automática de Qualidade (QA).
+- **Kanban com Fila, Sub-tarefas, Assets e QA**: converta conclusões do chat em cards (`[TAREFA: ...]`), quebre demandas em `[SUBTAREFA: ...]`, gere arquivos embutidos (`[ASSET: ...]`, ` ```file:...``` `) e rode auditoria automática de Qualidade (QA).
+- **Rotinas Agendadas (`⏰ Rotinas`)**: criação automática de tarefas periódicas no Kanban (intervalo, diário ou semanal) com memória da última execução e consolidação de período.
+- **Login Local e Proteção de Chaves**: tela de primeiro acesso e proteção criptografada da API Key e GitHub Token no navegador (com modos **Login com Senha**, **Somente Sessão** ou **Local Direto**).
 - **Privacidade Total (BYOK — Bring Your Own Key)**: sem backend intermediário. Chaves de API, histórico de chat, cards e arquivos anexados ficam salvos exclusivamente no seu navegador (`localStorage` + `IndexedDB`). Compatível com qualquer endpoint OpenAI-compatível (**OpenAI, OpenRouter, Groq, Ollama, LM Studio**, etc.).
-- **Voz opcional (Web Speech API)**: leitura automática das respostas e ditado por voz direto no navegador.
+- **Voz opcional (Web Speech API)**: leitura automática das respostas, ditado por voz direto no navegador e prévia/teste de voz por agente.
 
 ---
 
@@ -144,6 +149,24 @@ Suponha que você rode um servidor MCP SSE local em `http://localhost:3002` expo
 
 - Ao clicar em **🔄** em **🛠️ MCP TOOLS**, as duas tools aparecem listadas no painel esquerdo.
 - Selecionando `@arquiteto` em **🤖 AGENTE SELECIONADO** e clicando em `buscar_documentacao`, apenas o `@arquiteto` recebe essa ferramenta no contexto e consegue invocá-la quando mencionado no chat, enquanto `@critico` e `@revisor` continuam sem acesso a ela.
+
+---
+
+## Segurança (SAST, SCA e DAST)
+
+O repositório conta com pipeline automatizada no GitHub Actions ([`.github/workflows/security.yml`](./.github/workflows/security.yml)), relatórios visuais na aba **Security** / **Actions** e política em [`SECURITY.md`](./SECURITY.md):
+
+- **SAST:** **CodeQL** + **Semgrep OSS** (`p/javascript`, `p/react`, `p/security-audit`, `p/secrets`)
+- **SCA, Segredos e Docker:** **Trivy** + **Dependabot** semanal (`npm`, `docker`, `github-actions`)
+- **DAST:** **OWASP ZAP Baseline** executado contra o container Nginx oficial em execução (com cabeçalhos `CSP`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` e `Permissions-Policy`)
+
+Para rodar os mesmos scanners localmente via Docker (os relatórios são salvos em `security-reports/`):
+
+```bash
+npm run security:sast   # Semgrep OSS
+npm run security:sca    # Trivy (CVEs, segredos e Dockerfile)
+npm run security:dast   # OWASP ZAP Baseline (com o container rodando na porta 5174)
+```
 
 ---
 

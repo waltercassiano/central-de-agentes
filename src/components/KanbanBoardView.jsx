@@ -75,9 +75,11 @@ export default function KanbanBoardView({
   onImportTasks,
   onClearCompleted,
   onDownloadAsset,
+  onOpenRoutine,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterAssignee, setFilterAssignee] = useState('ALL');
+  const [filterOrigin, setFilterOrigin] = useState('ALL');
   const [draggedTaskId, setDraggedTaskId] = useState(null);
   const [dragOverCol, setDragOverCol] = useState(null);
 
@@ -86,6 +88,8 @@ export default function KanbanBoardView({
   const filteredTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return tasks.filter((t) => {
+      if (filterOrigin === 'MANUAL' && t.routineId) return false;
+      if (filterOrigin === 'ROUTINE' && !t.routineId) return false;
       if (filterAssignee === 'UNASSIGNED' && t.assignee) return false;
       if (filterAssignee !== 'ALL' && filterAssignee !== 'UNASSIGNED') {
         if ((t.assignee || '').toLowerCase() !== filterAssignee.toLowerCase()) return false;
@@ -98,7 +102,7 @@ export default function KanbanBoardView({
         (t.qaNotes || '').toLowerCase().includes(q)
       );
     });
-  }, [tasks, searchQuery, filterAssignee]);
+  }, [tasks, searchQuery, filterAssignee, filterOrigin]);
 
   const tasksByColumn = useMemo(() => {
     const map = { pending: [], waiting: [], in_progress: [], qa: [], completed: [] };
@@ -288,6 +292,16 @@ export default function KanbanBoardView({
                 </option>
               );
             })}
+          </select>
+          <select
+            value={filterOrigin}
+            onChange={(e) => setFilterOrigin(e.target.value)}
+            className="bg-[#05080e] border border-slate-800 px-2 py-1.5 rounded-lg text-xs text-cyan-300 focus:outline-none"
+            title="Filtrar origem das tarefas"
+          >
+            <option value="ALL">Todas Origens</option>
+            <option value="MANUAL">Avulsas</option>
+            <option value="ROUTINE">⏰ De Rotinas</option>
           </select>
 
           <button
@@ -495,6 +509,23 @@ export default function KanbanBoardView({
                               <span className="px-1.5 py-0.5 rounded border text-[9px] font-mono bg-slate-900 text-slate-300 border-slate-700/70">
                                 💬 {task.comments.length}
                               </span>
+                            )}
+                            {task.routineId && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onOpenRoutine?.(task.routineId);
+                                }}
+                                title={
+                                  task.routineTitle
+                                    ? `Gerada pela rotina: ${task.routineTitle}`
+                                    : 'Gerada por rotina agendada'
+                                }
+                                className="px-1.5 py-0.5 rounded border text-[9px] font-semibold bg-cyan-950/60 hover:bg-cyan-900/70 text-cyan-300 border-cyan-700/60 transition-colors"
+                              >
+                                ⏰ Rotina{task.routineRunNumber ? ` #${task.routineRunNumber}` : ''}
+                              </button>
                             )}
                             {task.parentTaskId && (() => {
                               const parent = tasks.find((p) => p.id === task.parentTaskId);

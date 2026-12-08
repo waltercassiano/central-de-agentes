@@ -1,0 +1,285 @@
+name: Security (SAST / SCA / DAST)
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sast-codeql:
+    name: SAST • CodeQL
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:javascript-typescript"
+
+  sast-semgrep:
+    name: SAST • Semgrep OSS
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Semgrep OSS
+        run: pip install --quiet semgrep
+
+      - name: Run Semgrep SAST scan
+        id: semgrep
+        run: |
+          mkdir -p security-reports
+          set +e
+          semgrep scan \
+            --config p/javascript \
+            --config p/react \
+            --config p/security-audit \
+            --config p/secrets \
+            --metrics=off \
+            --exclude=node_modules \
+            --exclude=dist \
+            --json-output=security-reports/semgrep.json \
+            --sarif-output=security-reports/semgrep.sarif \
+            src/
+          STATUS=$?
+          set -e
+          echo "exit_code=$STATUS" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Semgrep Job Summary & Gate
+        if: always()
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, sys
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          report_path = "security-reports/semgrep.json"
+          counts = {"ERROR": 0, "WARNING": 0, "INFO": 0}
+          findings = []
+
+          if os.path.exists(report_path):
+              with open(report_path, "r", encoding="utf-8") as f:
+                  data = json.load(f)
+              for item in data.get("results", []):
+                  sev = item.get("extra", {}).get("severity", "INFO").upper()
+                  counts[sev] = counts.get(sev, 0) + 1
+                  findings.append((
+                      sev,
+                      item.get("path", ""),
+                      item.get("start", {}).get("line", 0),
+                      item.get("check_id", ""),
+                      item.get("extra", {}).get("message", "").replace("\n", " ")[:140],
+                  ))
+
+          lines = [
+              "## 🔍 SAST — Semgrep OSS",
+              "",
+              "| Severidade | Achados |",
+              "|---|---:|",
+              f"| 🔴 ERROR | {counts.get('ERROR', 0)} |",
+              f"| 🟡 WARNING | {counts.get('WARNING', 0)} |",
+              f"| 🔵 INFO | {counts.get('INFO', 0)} |",
+              "",
+          ]
+          if findings:
+              lines += [
+                  "| Sev | Arquivo | Linha | Regra | Descrição |",
+                  "|---|---|---:|---|---|",
+              ]
+              for sev, path, line, rule, msg in findings[:25]:
+                  lines.append(f"| `{sev}` | `{path}` | {line} | `{rule}` | {msg} |")
+          else:
+              lines.append("✅ Nenhum achado encontrado pelo Semgrep OSS.")
+
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as out:
+                  out.write("\n".join(lines) + "\n")
+
+          if counts.get("ERROR", 0) > 0:
+              sys.exit(1)
+          PYEOF
+
+      - name: Upload Semgrep SARIF to GitHub Security
+        if: always() && hashFiles('security-reports/semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: security-reports/semgrep.sarif
+          category: semgrep
+
+      - name: Upload Semgrep Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semgrep-report
+          path: security-reports/semgrep.*
+          if-no-files-found: ignore
+
+  sca-trivy:
+    name: SCA & Secrets • Trivy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Trivy SARIF scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          format: sarif
+          output: security-reports/trivy.sarif
+          severity: CRITICAL,HIGH,MEDIUM
+          skip-dirs: node_modules,dist
+          ignore-unfixed: true
+          exit-code: "0"
+
+      - name: Run Trivy JSON scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          format: json
+          output: security-reports/trivy.json
+          severity: CRITICAL,HIGH,MEDIUM
+          skip-dirs: node_modules,dist
+          ignore-unfixed: true
+          exit-code: "0"
+
+      - name: Publish Trivy Job Summary & Gate
+        if: always()
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, sys
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          report_path = "security-reports/trivy.json"
+          vulns = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0}
+          secrets = 0
+          misconfigs = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0}
+
+          if os.path.exists(report_path):
+              with open(report_path, "r", encoding="utf-8") as f:
+                  data = json.load(f)
+              for res in data.get("Results", []):
+                  for v in res.get("Vulnerabilities") or []:
+                      sev = (v.get("Severity") or "MEDIUM").upper()
+                      vulns[sev] = vulns.get(sev, 0) + 1
+                  secrets += len(res.get("Secrets") or [])
+                  for m in res.get("Misconfigurations") or []:
+                      if m.get("Status") == "FAIL":
+                          sev = (m.get("Severity") or "MEDIUM").upper()
+                          misconfigs[sev] = misconfigs.get(sev, 0) + 1
+
+          lines = [
+              "## 🛡️ SCA, Segredos & Dockerfile — Trivy",
+              "",
+              "| Categoria | CRITICAL | HIGH | MEDIUM | Total |",
+              "|---|---:|---:|---:|---:|",
+              f"| 📦 Vulnerabilidades | {vulns['CRITICAL']} | {vulns['HIGH']} | {vulns['MEDIUM']} | {sum(vulns.values())} |",
+              f"| 🐳 Misconfigurações | {misconfigs['CRITICAL']} | {misconfigs['HIGH']} | {misconfigs['MEDIUM']} | {sum(misconfigs.values())} |",
+              f"| 🔑 Segredos expostos | — | — | — | {secrets} |",
+              "",
+          ]
+
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as out:
+                  out.write("\n".join(lines) + "\n")
+
+          if vulns["CRITICAL"] > 0 or misconfigs["CRITICAL"] > 0 or secrets > 0:
+              sys.exit(1)
+          PYEOF
+
+      - name: Upload Trivy SARIF to GitHub Security
+        if: always() && hashFiles('security-reports/trivy.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: security-reports/trivy.sarif
+          category: trivy
+
+      - name: Upload Trivy Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-report
+          path: security-reports/trivy.*
+          if-no-files-found: ignore
+
+  dast-owasp-zap:
+    name: DAST • OWASP ZAP Baseline
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build & Start Nginx Container
+        run: |
+          docker build -t central-de-agentes:dast .
+          docker run -d --name dast-target -p 0.0.0.0:5174:8080 central-de-agentes:dast
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:5174/ >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -sI http://127.0.0.1:5174/
+
+      - name: OWASP ZAP Baseline Scan
+        uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: "http://127.0.0.1:5174"
+          rules_file_name: ".zap/rules.tsv"
+          allow_issue_writing: false
+          fail_action: true
+          artifact_name: "owasp-zap-report"
+
+      - name: Publish ZAP Summary & Cleanup
+        if: always()
+        run: |
+          {
+            echo "## 🌐 DAST — OWASP ZAP Baseline"
+            echo ""
+            if [ -f report_md.md ]; then
+              cat report_md.md
+            else
+              echo "Relatório disponível nos artifacts do workflow (\`owasp-zap-report\`)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          docker rm -f dast-target >/dev/null 2>&1 || true

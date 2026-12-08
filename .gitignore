@@ -5,3 +5,8 @@
 .vscode/ipch
 node_modules/
 dist/
+security-reports/
+report_*.html
+report_*.json
+report_*.md
+zap.yaml

@@ -25,3 +25,11 @@ db.version(2)
         }
       })
   );
+
+db.version(3).stores({
+  chatHistory: '++id, conversationId, role, name, turnSeq, timestamp',
+  tasks: 'id, status, assignee, routineId, createdAt',
+  mcpServers: '++id, name, url, status',
+  assets: '++id, taskId, name, mimeType, createdAt',
+  routines: 'id, enabled, nextRunAt, createdAt',
+});

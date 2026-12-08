@@ -1,0 +1,6 @@
+# OWASP ZAP Baseline rules tuned for client-side SPA + Nginx (BYOK)
+10035	IGNORE	(Strict-Transport-Security Header Not Set - TLS terminates at reverse proxy / GitHub Pages)
+10096	IGNORE	(Timestamp Disclosure - Unix timestamps/hashes in minified JS bundles)
+10027	IGNORE	(Information Disclosure - Suspicious Comments in minified vendor bundles)
+10055	WARN	(CSP directives - inline styles and BYOK connect-src are intentional by design)
+90004	WARN	(Insufficient Site Isolation - COEP require-corp incompatible with external BYOK assets/fonts)

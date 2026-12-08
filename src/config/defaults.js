@@ -1,3 +1,11 @@
+import {
+  getSecretsMode,
+  loadSessionSecrets,
+  saveSessionSecrets,
+  clearPlaintextSecretsFromLocalStorage,
+  clearSessionSecrets,
+} from '../services/secretVaultService';
+
 export const DEFAULT_PROMPT_NORMAL = `### DIRETRIZES DE COMUNICAÇÃO, PERSONALIDADE E FLUXO:
 - Administrador do sistema: {ADMIN_TAG} ({ADMIN_NAME}).
 - Agentes do painel: {AVAILABLE_AGENTS}.
@@ -30,11 +38,24 @@ export const DEFAULT_GUARDRAILS = `- Não gerar, incentivar ou detalhar conteúd
 - Não inventar fatos, fontes, execuções de ferramentas ou resultados que não aconteceram.`;
 
 export function loadConfigFromStorage() {
+  const secretsMode = getSecretsMode();
+  let ghToken = '';
+  let apiKey = '';
+
+  if (secretsMode === 'session') {
+    const sessionSecrets = loadSessionSecrets();
+    ghToken = sessionSecrets.ghToken || '';
+    apiKey = sessionSecrets.apiKey || '';
+  } else if (secretsMode === 'plain') {
+    ghToken = localStorage.getItem('cfg_gh_token') || '';
+    apiKey = localStorage.getItem('cfg_api_key') || '';
+  }
+
   return {
-    ghToken: localStorage.getItem('cfg_gh_token') || '',
+    ghToken,
     ghRepo: localStorage.getItem('cfg_gh_repo') || '',
     apiUrl: localStorage.getItem('cfg_api_url') || 'https://api.openai.com/v1',
-    apiKey: localStorage.getItem('cfg_api_key') || '',
+    apiKey,
     modelName: localStorage.getItem('cfg_model_name') || 'gpt-4o-mini',
     streamMode: localStorage.getItem('cfg_stream_mode') === 'true',
     enableAudio: localStorage.getItem('cfg_enable_audio') === 'true',
@@ -57,10 +78,21 @@ export function loadConfigFromStorage() {
 }
 
 export function saveConfigToStorage(cfg) {
-  localStorage.setItem('cfg_gh_token', cfg.ghToken);
+  const secretsMode = getSecretsMode();
+  if (secretsMode === 'plain') {
+    localStorage.setItem('cfg_gh_token', cfg.ghToken ?? '');
+    localStorage.setItem('cfg_api_key', cfg.apiKey ?? '');
+    clearSessionSecrets();
+  } else if (secretsMode === 'session') {
+    saveSessionSecrets({ apiKey: cfg.apiKey ?? '', ghToken: cfg.ghToken ?? '' });
+    clearPlaintextSecretsFromLocalStorage();
+  } else {
+    clearPlaintextSecretsFromLocalStorage();
+    clearSessionSecrets();
+  }
+
   localStorage.setItem('cfg_gh_repo', cfg.ghRepo);
   localStorage.setItem('cfg_api_url', cfg.apiUrl);
-  localStorage.setItem('cfg_api_key', cfg.apiKey);
   localStorage.setItem('cfg_model_name', cfg.modelName);
   localStorage.setItem('cfg_stream_mode', cfg.streamMode);
   localStorage.setItem('cfg_enable_audio', cfg.enableAudio);

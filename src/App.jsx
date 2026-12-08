@@ -24,8 +24,32 @@ import {
 } from './services/voiceService';
 import KanbanBoardView from './components/KanbanBoardView';
 import ConfigModal from './components/ConfigModal';
+import VaultUnlockModal from './components/VaultUnlockModal';
+import {
+  getSecretsMode,
+  setSecretsMode as persistSecretsMode,
+  isFirstAccessSetup,
+  clearSecretsMode,
+  hasEncryptedVault,
+  encryptSecretsToVault,
+  decryptSecretsFromVault,
+  removeEncryptedVault,
+  clearPlaintextSecretsFromLocalStorage,
+  clearSessionSecrets,
+} from './services/secretVaultService';
 import TaskEditModal from './components/TaskEditModal';
 import DebateSetupModal from './components/DebateSetupModal';
+import RoutinesView from './components/RoutinesView';
+import RoutineFormModal from './components/RoutineFormModal';
+import {
+  isRoutineExpired,
+  computeNextRunAt,
+  resolveRoutineStatus,
+  formatShortDateTime,
+  renderRoutinePrompt,
+  createRoutineTickerWorker,
+  acquireRoutineRunLock,
+} from './services/routineScheduler';
 import {
   normalizeTaskStatus,
   getNotificationPermission,
@@ -55,6 +79,15 @@ export function App() {
   const [config, setConfig] = useState(loadConfigFromStorage);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [tempConfig, setTempConfig] = useState(config);
+  const [secretsMode, setSecretsMode] = useState(() => getSecretsMode());
+  const [isFirstAccess, setIsFirstAccess] = useState(() => isFirstAccessSetup());
+  const [isVaultLocked, setIsVaultLocked] = useState(
+    () => getSecretsMode() === 'vault' && hasEncryptedVault()
+  );
+  const [isUnlockModalOpen, setIsUnlockModalOpen] = useState(
+    () => isFirstAccessSetup() || (getSecretsMode() === 'vault' && hasEncryptedVault())
+  );
+  const vaultPassphraseRef = useRef('');
   const [activeAdminTab, setActiveAdminTab] = useState('chat');
   const [showLeftPanel, setShowLeftPanel] = useState(true);
   const [showRightPanel, setShowRightPanel] = useState(true);
@@ -65,6 +98,15 @@ export function App() {
   const [mcpTools, setMcpTools] = useState([]);
   const [selectedAgent, setSelectedAgent] = useState(null);
   const [availableVoices, setAvailableVoices] = useState([]);
+  const DEFAULT_VOICE_TEST_TEXT = 'Olá! Esta é uma prévia da minha voz para ajustar tom e velocidade.';
+  const [voiceTestText, setVoiceTestText] = useState(() => {
+    try {
+      return localStorage.getItem('cfg_voice_test_text') || DEFAULT_VOICE_TEST_TEXT;
+    } catch {
+      return DEFAULT_VOICE_TEST_TEXT;
+    }
+  });
+  const [isTestingVoice, setIsTestingVoice] = useState(false);
 
   const [githubStatus, setGithubStatus] = useState({ state: 'idle', label: 'Não configurado' });
   const [mcpStatus, setMcpStatus] = useState({ state: 'idle', label: 'Desconectado' });
@@ -91,6 +133,9 @@ export function App() {
   const [tasks, setTasks] = useState([]);
   const [assets, setAssets] = useState([]);
   const [editingTask, setEditingTask] = useState(null);
+  const [routines, setRoutines] = useState([]);
+  const [selectedRoutineId, setSelectedRoutineId] = useState(null);
+  const [editingRoutine, setEditingRoutine] = useState(null);
   const [isProcessingQueue, setIsProcessingQueue] = useState(false);
   const [activeTaskCount, setActiveTaskCount] = useState(0);
   const [autoProcessQueue, setAutoProcessQueue] = useState(
@@ -138,6 +183,13 @@ export function App() {
   const assetsRef = useRef(assets);
   assetsRef.current = assets;
 
+  const routinesRef = useRef(routines);
+  routinesRef.current = routines;
+
+  const routinesLoadedRef = useRef(false);
+  const tasksLoadedRef = useRef(false);
+  const checkDueRoutinesRef = useRef(null);
+
   const chatHistoryRef = useRef(chatHistory);
   chatHistoryRef.current = chatHistory;
 
@@ -160,10 +212,17 @@ export function App() {
       }
       tasksRef.current = normalized;
       setTasks(normalized);
+      tasksLoadedRef.current = true;
     });
     db.assets.toArray().then((items) => {
       assetsRef.current = items;
       setAssets(items);
+    });
+    db.routines.toArray().then((items) => {
+      const sorted = [...items].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      routinesRef.current = sorted;
+      setRoutines(sorted);
+      routinesLoadedRef.current = true;
     });
   }, []);
 
@@ -353,8 +412,93 @@ export function App() {
     setActiveAdminTab('kanban');
   };
 
-  const handleSaveConfig = () => {
-    saveConfigToStorage(tempConfig);
+  const handleSetupVault = async (passphrase) => {
+    await encryptSecretsToVault(
+      { apiKey: config.apiKey || '', ghToken: config.ghToken || '' },
+      passphrase
+    );
+    vaultPassphraseRef.current = passphrase;
+    saveConfigToStorage(config);
+    setSecretsMode('vault');
+    setIsFirstAccess(false);
+    setIsVaultLocked(false);
+    setIsUnlockModalOpen(false);
+  };
+
+  const handleUnlockVault = async (passphrase) => {
+    const secrets = await decryptSecretsFromVault(passphrase);
+    vaultPassphraseRef.current = passphrase;
+    setConfig((prev) => ({
+      ...prev,
+      apiKey: secrets.apiKey,
+      ghToken: secrets.ghToken,
+    }));
+    setTempConfig((prev) => ({
+      ...prev,
+      apiKey: secrets.apiKey,
+      ghToken: secrets.ghToken,
+    }));
+    setIsFirstAccess(false);
+    setIsVaultLocked(false);
+    setIsUnlockModalOpen(false);
+  };
+
+  const handleLockVault = () => {
+    vaultPassphraseRef.current = '';
+    setConfig((prev) => ({ ...prev, apiKey: '', ghToken: '' }));
+    setTempConfig((prev) => ({ ...prev, apiKey: '', ghToken: '' }));
+    setIsVaultLocked(true);
+    setIsConfigOpen(false);
+    setIsUnlockModalOpen(true);
+  };
+
+  const handleResetVault = () => {
+    removeEncryptedVault();
+    clearPlaintextSecretsFromLocalStorage();
+    clearSessionSecrets();
+    clearSecretsMode();
+    vaultPassphraseRef.current = '';
+    setConfig((prev) => ({ ...prev, apiKey: '', ghToken: '' }));
+    setTempConfig((prev) => ({ ...prev, apiKey: '', ghToken: '' }));
+    setSecretsMode('plain');
+    setIsVaultLocked(false);
+    setIsFirstAccess(true);
+    setIsUnlockModalOpen(true);
+  };
+
+  const handleSaveConfig = async (vaultOpts = {}) => {
+    const nextMode = vaultOpts?.secretsMode || secretsMode;
+
+    if (nextMode === 'vault') {
+      const pass = (vaultOpts?.vaultPassword || '').trim() || vaultPassphraseRef.current;
+      if (!pass) {
+        throw new Error('Informe uma senha para proteger o cofre.');
+      }
+      await encryptSecretsToVault(
+        { apiKey: tempConfig.apiKey || '', ghToken: tempConfig.ghToken || '' },
+        pass
+      );
+      vaultPassphraseRef.current = pass;
+      setSecretsMode('vault');
+      setIsVaultLocked(false);
+      saveConfigToStorage(tempConfig);
+    } else if (nextMode === 'session') {
+      removeEncryptedVault();
+      persistSecretsMode('session');
+      saveConfigToStorage(tempConfig);
+      vaultPassphraseRef.current = '';
+      setSecretsMode('session');
+      setIsVaultLocked(false);
+    } else {
+      removeEncryptedVault();
+      persistSecretsMode('plain');
+      saveConfigToStorage(tempConfig);
+      vaultPassphraseRef.current = '';
+      setSecretsMode('plain');
+      setIsVaultLocked(false);
+    }
+
+    setIsFirstAccess(false);
     setConfig(tempConfig);
     setIsConfigOpen(false);
   };
@@ -479,6 +623,39 @@ export function App() {
     };
     localStorage.setItem('cfg_agents_audio', JSON.stringify(savedAudioParams));
   };
+
+  const handleVoiceTestTextChange = (value) => {
+    setVoiceTestText(value);
+    try {
+      localStorage.setItem('cfg_voice_test_text', value);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleTestAgentVoice = () => {
+    if (isTestingVoice) {
+      stopSpeaking();
+      setIsTestingVoice(false);
+      return;
+    }
+    if (!selectedAgent || !config.enableAudio) return;
+    const sampleText = voiceTestText.trim() || DEFAULT_VOICE_TEST_TEXT;
+    speakAgentResponse({
+      agentObj: selectedAgent,
+      text: sampleText,
+      enableAudio: true,
+      onStart: () => setIsTestingVoice(true),
+      onEnd: () => setIsTestingVoice(false),
+    });
+  };
+
+  useEffect(() => {
+    if (!config.enableAudio && isTestingVoice) {
+      stopSpeaking();
+      setIsTestingVoice(false);
+    }
+  }, [config.enableAudio, isTestingVoice]);
 
   const compilePromptForAgent = useCallback(
     (agent, options = {}) =>
@@ -607,7 +784,8 @@ export function App() {
       priority = 'normal',
       openEditModal = false,
       initialStatus = null,
-      parentTaskId = null
+      parentTaskId = null,
+      extraMeta = {}
     ) => {
       if (!title.trim()) return null;
       const convId = conversationId || 'TASK-' + Date.now().toString(36);
@@ -630,6 +808,9 @@ export function App() {
         status: resolvedStatus,
         priority: priority || 'normal',
         parentTaskId: parentTaskId || null,
+        routineId: extraMeta.routineId || null,
+        routineTitle: extraMeta.routineTitle || null,
+        routineRunNumber: extraMeta.routineRunNumber || null,
         waitingForSubtasks: false,
         result: '',
         comments: [],
@@ -1923,8 +2104,8 @@ export function App() {
       }
       const { summaryText: existingAssetsSummary, contentBlocksText: existingAssetsContent } =
         await buildAssetsPromptContext(existingAssets, {
-          maxCharsPerAsset: 6000,
-          maxTotalChars: 10000,
+          maxCharsPerAsset: 16000,
+          maxTotalChars: 24000,
         });
       const existingAssetsText =
         existingAssets.length > 0 ? existingAssetsSummary : 'Nenhum asset pré-existente.';
@@ -1964,7 +2145,7 @@ export function App() {
           : `\n5. Se precisar de insumos fora do escopo desta tarefa antes de concluir, explique o que falta e inclua \`[PRECISA_INSUMOS: resumo do que falta]\` para encaminhar ao Orquestrador (@${orchCleanName}), que criará as sub-atividades necessárias.`
         : '';
 
-      const promptText = `📋 **EXECUÇÃO DE ATIVIDADE KANBAN** (ID: ${task.id} — Contexto Isolado / Sem Áudio):\n**Título:** "${task.title}"\n**Descrição / O que é esperado:**\n${task.description || 'Sem descrição adicional.'}\n\n**Comentários anteriores no card (baseie-se neles se houver ajustes ou contexto):**\n${commentsText}\n\n**Assets atuais no card:**\n${existingAssetsText}${existingAssetsContentBlock}${completedSubtasksBlock}\n\n**Regras de Entrega e Comentário no Card:**\n1. Considere APENAS os insumos desta atividade (não utilize contexto de outras conversas).\n2. Se a atividade pedir geração de arquivo/asset (HTML, código, JSON, CSV, SVG, Markdown, etc.), coloque o conteúdo em bloco com o nome do arquivo:\n\`\`\`file:nome-do-arquivo.ext\n...conteúdo...\n\`\`\`\n3. Ao final, adicione um comentário curto e objetivo para o próprio card resumindo o que atuou/concluiu e quais arquivos criou (sem escrever um livro):\n\`[COMENTARIO: resumo objetivo do que foi feito e arquivos criados]\`\n4. Se outra pessoa precisar atuar antes do QA (disponíveis: ${availableRoster}), inclua \`[REPASSAR: nome]\` e, opcionalmente, \`[STATUS: AGUARDANDO]\` ou \`[STATUS: A_FAZER]\`. Caso contrário, seguirá para **Qualidade (QA)**.${dependencyInstructions}`;
+      const promptText = `📋 **EXECUÇÃO DE ATIVIDADE KANBAN** (ID: ${task.id} — Contexto Isolado / Sem Áudio):\n**Título:** "${task.title}"\n**Descrição / O que é esperado:**\n${task.description || 'Sem descrição adicional.'}\n\n**Comentários anteriores no card (baseie-se neles se houver ajustes ou contexto):**\n${commentsText}\n\n**Assets atuais no card:**\n${existingAssetsText}${existingAssetsContentBlock}${completedSubtasksBlock}\n\n**Regras de Entrega e Comentário no Card:**\n1. Considere APENAS os insumos desta atividade (não utilize contexto de outras conversas).\n2. Se a atividade pedir geração de arquivo/asset (HTML, código, JSON, CSV, SVG, Markdown, etc.), coloque \`[ASSET: nome-do-arquivo.ext]\` na linha anterior ao bloco de código (ou \`\`\`file:nome-do-arquivo.ext) e encerre com \`[/ASSET]\` logo após o conteúdo:\n[ASSET: nome-do-arquivo.ext]\n\`\`\`file:nome-do-arquivo.ext\n...conteúdo...\n\`\`\`\n[/ASSET]\n3. Ao final, adicione um comentário curto e objetivo para o próprio card resumindo o que atuou/concluiu e quais arquivos criou (sem escrever um livro):\n\`[COMENTARIO: resumo objetivo do que foi feito e arquivos criados]\`\n4. Se outra pessoa precisar atuar antes do QA (disponíveis: ${availableRoster}), inclua \`[REPASSAR: nome]\` e, opcionalmente, \`[STATUS: AGUARDANDO]\` ou \`[STATUS: A_FAZER]\`. Caso contrário, seguirá para **Qualidade (QA)**.${dependencyInstructions}`;
 
       const convId = 'TASK-' + task.id;
       const promptMsg = {
@@ -2124,7 +2305,7 @@ export function App() {
           .replace(/\[STATUS:\s*[^\]]+\]/gi, '')
           .replace(/\[COMENTARIO:\s*[\s\S]*?\]/gi, '')
           .replace(/\[PRECISA_INSUMOS:\s*[\s\S]*?\]/gi, '')
-          .replace(/\[(?:SUBTAREFA|TAREFA):\s*[^\]]+\]/gi, '')
+          .replace(/(?<!`)\[(?:SUBTAREFA|TAREFA):\s*[^\]]+\](?!`)/gi, '')
           .trim();
 
         const createdAssetList = newlySavedAssets.map((a) => a.name).join(', ');
@@ -2268,8 +2449,8 @@ export function App() {
       }
       const { summaryText: assetSummary, contentBlocksText: assetContentBlocks } =
         await buildAssetsPromptContext(taskAssets, {
-          maxCharsPerAsset: 8000,
-          maxTotalChars: 14000,
+          maxCharsPerAsset: 18000,
+          maxTotalChars: 28000,
         });
 
       const taskComments = Array.isArray(task.comments) ? task.comments : [];
@@ -2600,6 +2781,298 @@ export function App() {
     await executeTaskById(task, { checkQueueActive: false });
   };
 
+  const handleSaveRoutine = async (draft) => {
+    const nowMs = Date.now();
+    const id =
+      draft.id ||
+      'RTN-' + nowMs.toString(36) + Math.random().toString(36).substring(2, 5);
+    const baseRoutine = {
+      ...draft,
+      id,
+      createdAt: draft.createdAt || nowMs,
+      runCount: draft.runCount || 0,
+    };
+    const nextRunAt = computeNextRunAt(baseRoutine, nowMs);
+    const expired = isRoutineExpired(baseRoutine, nowMs) || (baseRoutine.enabled && nextRunAt === null);
+    const finalRoutine = {
+      ...baseRoutine,
+      enabled: expired ? false : Boolean(baseRoutine.enabled),
+      nextRunAt: expired ? null : nextRunAt,
+    };
+    finalRoutine.status = resolveRoutineStatus(finalRoutine, nowMs);
+
+    await db.routines.put(finalRoutine);
+    const exists = routinesRef.current.some((r) => r.id === finalRoutine.id);
+    const nextList = exists
+      ? routinesRef.current.map((r) => (r.id === finalRoutine.id ? finalRoutine : r))
+      : [finalRoutine, ...routinesRef.current];
+    routinesRef.current = nextList;
+    setRoutines(nextList);
+    setSelectedRoutineId(finalRoutine.id);
+    setEditingRoutine(null);
+  };
+
+  const handleToggleRoutine = async (routineId) => {
+    const routine = routinesRef.current.find((r) => r.id === routineId);
+    if (!routine) return;
+
+    const nowMs = Date.now();
+    const nextEnabled = !routine.enabled;
+    if (nextEnabled && isRoutineExpired(routine, nowMs)) {
+      alert('Esta rotina atingiu a data de término ou o limite máximo de execuções. Edite o período para reativá-la.');
+      setEditingRoutine(routine);
+      return;
+    }
+
+    const candidate = { ...routine, enabled: nextEnabled };
+    const nextRunAt = computeNextRunAt(candidate, nowMs);
+    if (nextEnabled && nextRunAt === null) {
+      alert('Nenhum horário futuro disponível dentro do período configurado. Edite o período para reativá-la.');
+      setEditingRoutine(routine);
+      return;
+    }
+
+    const updated = {
+      ...candidate,
+      nextRunAt,
+    };
+    updated.status = resolveRoutineStatus(updated, nowMs);
+    await db.routines.put(updated);
+    const nextList = routinesRef.current.map((r) => (r.id === updated.id ? updated : r));
+    routinesRef.current = nextList;
+    setRoutines(nextList);
+  };
+
+  const handleDeleteRoutine = async (routineId) => {
+    const routine = routinesRef.current.find((r) => r.id === routineId);
+    if (!routine) return;
+    if (
+      !window.confirm(
+        `Deseja excluir a rotina "${routine.title}"? (Os cards já gerados no Kanban serão mantidos.)`
+      )
+    ) {
+      return;
+    }
+    await db.routines.delete(routineId);
+    const nextList = routinesRef.current.filter((r) => r.id !== routineId);
+    routinesRef.current = nextList;
+    setRoutines(nextList);
+    if (selectedRoutineId === routineId) {
+      setSelectedRoutineId(nextList[0]?.id || null);
+    }
+  };
+
+  const triggerRoutineExecution = async (routine, { manual = false } = {}) => {
+    if (!routine) return null;
+    const nowMs = Date.now();
+
+    if (!manual && routine.preventOverlap) {
+      const hasOpenTask = tasksRef.current.some(
+        (t) => t.routineId === routine.id && normalizeTaskStatus(t.status) !== 'completed'
+      );
+      if (hasOpenTask) {
+        const nextCandidate = computeNextRunAt(routine, nowMs);
+        const expired = isRoutineExpired(routine, nowMs) || (routine.enabled && nextCandidate === null);
+        const skippedRoutine = {
+          ...routine,
+          enabled: expired ? false : routine.enabled,
+          nextRunAt: expired ? null : nextCandidate,
+        };
+        skippedRoutine.status = resolveRoutineStatus(skippedRoutine, nowMs);
+        await db.routines.put(skippedRoutine);
+        const nextList = routinesRef.current.map((r) =>
+          r.id === skippedRoutine.id ? skippedRoutine : r
+        );
+        routinesRef.current = nextList;
+        setRoutines(nextList);
+        return null;
+      }
+    }
+
+    const completedForRoutine = tasksRef.current
+      .filter((t) => t.routineId === routine.id && normalizeTaskStatus(t.status) === 'completed')
+      .sort((a, b) => (b.routineRunNumber || 0) - (a.routineRunNumber || 0));
+    const lastCompletedTask = completedForRoutine[0] || null;
+
+    const nextRunNumber = (routine.runCount || 0) + 1;
+    const stamp = formatShortDateTime(nowMs);
+    const taskTitle = `[${stamp}] ${routine.title} (#${nextRunNumber})`;
+    const promptBody = renderRoutinePrompt(routine, {
+      runNumber: nextRunNumber,
+      lastCompletedTask,
+      now: new Date(nowMs),
+    });
+
+    const createdTask = await addTaskToQueue(
+      taskTitle,
+      `Rotina: ${routine.title}`,
+      routine.assignee || null,
+      promptBody,
+      `ROUTINE-${routine.id}-${nextRunNumber}`,
+      1,
+      routine.priority || 'normal',
+      false,
+      null,
+      null,
+      {
+        routineId: routine.id,
+        routineTitle: routine.title,
+        routineRunNumber: nextRunNumber,
+      }
+    );
+
+    const updatedBase = {
+      ...routine,
+      runCount: nextRunNumber,
+      lastRunAt: nowMs,
+    };
+    const nextCandidate = computeNextRunAt(updatedBase, nowMs);
+    const expired =
+      isRoutineExpired(updatedBase, nowMs) || (updatedBase.enabled && nextCandidate === null);
+    const updatedRoutine = {
+      ...updatedBase,
+      enabled: expired ? false : updatedBase.enabled,
+      nextRunAt: expired ? null : nextCandidate,
+    };
+    updatedRoutine.status = resolveRoutineStatus(updatedRoutine, nowMs);
+
+    await db.routines.put(updatedRoutine);
+    const nextList = routinesRef.current.map((r) =>
+      r.id === updatedRoutine.id ? updatedRoutine : r
+    );
+    routinesRef.current = nextList;
+    setRoutines(nextList);
+
+    if (createdTask) {
+      const toastId = `routine-${nowMs}-${Math.random().toString(36).slice(2, 6)}`;
+      setToastNotifications((prev) => [
+        ...prev.slice(-3),
+        {
+          id: toastId,
+          taskId: createdTask.id,
+          title: `⏰ Rotina executada (#${nextRunNumber})`,
+          body: taskTitle,
+        },
+      ]);
+      setTimeout(() => {
+        setToastNotifications((prev) => prev.filter((item) => item.id !== toastId));
+      }, 5000);
+
+      if (routine.autoRunTask && !autoProcessQueueRef.current) {
+        handleRunSingleTask(createdTask);
+      }
+    }
+
+    return createdTask;
+  };
+
+  const handleConsolidateRoutine = async (routine) => {
+    if (!routine) return;
+    const completed = tasksRef.current
+      .filter((t) => t.routineId === routine.id && normalizeTaskStatus(t.status) === 'completed')
+      .sort((a, b) => (a.routineRunNumber || 0) - (b.routineRunNumber || 0));
+    if (completed.length === 0) return;
+
+    const entries = completed.map((t, idx) => {
+      const res = String(t.result || 'Sem resultado registrado.').trim();
+      const snippet = res.length > 1800 ? res.slice(0, 1800) + '\n... [truncado]' : res;
+      return `### Execução ${t.routineRunNumber ? `#${t.routineRunNumber}` : idx + 1} — ${t.title} (${
+        t.completedAt || t.createdAt || ''
+      })\n${snippet}`;
+    });
+
+    const consolidationDesc = `Consolide as ${completed.length} análises concluídas da rotina **"${
+      routine.title
+    }"**, destacando evolução ao longo do período, principais padrões identificados, mudanças críticas e recomendações finais.\n\n${entries.join(
+      '\n\n---\n\n'
+    )}`;
+
+    await addTaskToQueue(
+      `📊 Consolidação: ${routine.title} (${completed.length} execuções)`,
+      `Rotina: ${routine.title}`,
+      routine.assignee || null,
+      consolidationDesc,
+      `ROUTINE-CONSOLIDATE-${routine.id}-${Date.now().toString(36)}`,
+      1,
+      routine.priority || 'normal',
+      true,
+      null,
+      null,
+      {
+        routineId: routine.id,
+        routineTitle: routine.title,
+        routineRunNumber: null,
+      }
+    );
+    setActiveAdminTab('kanban');
+  };
+
+  const checkDueRoutines = async () => {
+    if (!routinesLoadedRef.current || !tasksLoadedRef.current) return;
+    const nowMs = Date.now();
+    const snapshot = [...routinesRef.current];
+
+    for (const r of snapshot) {
+      if (!r.enabled) continue;
+
+      if (isRoutineExpired(r, nowMs)) {
+        const expiredRoutine = {
+          ...r,
+          enabled: false,
+          nextRunAt: null,
+          status: 'completed',
+        };
+        await db.routines.put(expiredRoutine);
+        const nextList = routinesRef.current.map((item) =>
+          item.id === expiredRoutine.id ? expiredRoutine : item
+        );
+        routinesRef.current = nextList;
+        setRoutines(nextList);
+        continue;
+      }
+
+      if (r.nextRunAt && r.nextRunAt <= nowMs) {
+        if (!acquireRoutineRunLock(r.id)) continue;
+
+        if (nowMs - r.nextRunAt > 2 * 60 * 1000 && !r.catchUpOnOpen) {
+          const nextCandidate = computeNextRunAt(r, nowMs);
+          const expired = nextCandidate === null;
+          const advanced = {
+            ...r,
+            enabled: expired ? false : r.enabled,
+            nextRunAt: expired ? null : nextCandidate,
+          };
+          advanced.status = resolveRoutineStatus(advanced, nowMs);
+          await db.routines.put(advanced);
+          const nextList = routinesRef.current.map((item) =>
+            item.id === advanced.id ? advanced : item
+          );
+          routinesRef.current = nextList;
+          setRoutines(nextList);
+          continue;
+        }
+
+        await triggerRoutineExecution(r, { manual: false });
+      }
+    }
+  };
+
+  checkDueRoutinesRef.current = checkDueRoutines;
+
+  useEffect(() => {
+    const stopWorker = createRoutineTickerWorker(15000, () => {
+      checkDueRoutinesRef.current?.();
+    });
+    const catchUpTimer = setTimeout(() => {
+      checkDueRoutinesRef.current?.();
+    }, 1500);
+
+    return () => {
+      stopWorker();
+      clearTimeout(catchUpTimer);
+    };
+  }, []);
+
   const toggleQueueProcessing = () => {
     if (isProcessingQueue) {
       setIsProcessingQueue(false);
@@ -2629,6 +3102,11 @@ export function App() {
   const pendingTasksCount = tasks.filter(
     (t) => normalizeTaskStatus(t.status) !== 'completed'
   ).length;
+
+  const activeRoutinesCount = routines.filter((r) => {
+    const st = resolveRoutineStatus(r);
+    return st === 'active' || st === 'scheduled';
+  }).length;
 
   return (
     <div className="flex flex-col h-screen bg-[#070b12] text-slate-100 overflow-hidden font-sans">
@@ -2686,6 +3164,30 @@ export function App() {
                 />
               )}
             </button>
+            <button
+              onClick={() => setActiveAdminTab('routines')}
+              className={`px-3 py-1 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                activeAdminTab === 'routines'
+                  ? 'bg-cyan-600 text-white shadow'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>⏰ Rotinas</span>
+              {activeRoutinesCount > 0 && (
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                    activeAdminTab === 'routines'
+                      ? 'bg-black/30 text-white'
+                      : 'bg-cyan-500/20 text-cyan-300'
+                  }`}
+                >
+                  {activeRoutinesCount}
+                </span>
+              )}
+              {activeRoutinesCount > 0 && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              )}
+            </button>
           </nav>
         </div>
 
@@ -2727,6 +3229,44 @@ export function App() {
             </svg>
             GitHub
           </a>
+          {isFirstAccess && !hasEncryptedVault() ? (
+            <button
+              onClick={() => setIsUnlockModalOpen(true)}
+              title="Criar senha de acesso para proteger o aplicativo"
+              className="flex items-center gap-1 px-2.5 py-1 bg-amber-950/60 hover:bg-amber-900/70 border border-amber-600/60 rounded-md text-xs font-bold text-amber-300 transition-colors"
+            >
+              🔑 Criar Senha
+            </button>
+          ) : secretsMode === 'vault' ? (
+            isVaultLocked ? (
+              <button
+                onClick={() => setIsUnlockModalOpen(true)}
+                title="Fazer login para liberar suas chaves salvas"
+                className="flex items-center gap-1 px-2.5 py-1 bg-amber-950/60 hover:bg-amber-900/70 border border-amber-600/60 rounded-md text-xs font-bold text-amber-300 transition-colors"
+              >
+                🔑 Entrar
+              </button>
+            ) : (
+              <button
+                onClick={handleLockVault}
+                title="Sair, limpar chaves da memória e voltar à tela de login"
+                className="flex items-center gap-1 px-2.5 py-1 bg-slate-800/80 hover:bg-red-950/70 border border-slate-700/60 hover:border-red-700/60 rounded-md text-xs font-semibold text-slate-300 hover:text-red-200 transition-colors"
+              >
+                🚪 Sair
+              </button>
+            )
+          ) : secretsMode === 'session' ? (
+            <button
+              onClick={() => {
+                setTempConfig(config);
+                setIsConfigOpen(true);
+              }}
+              title="Chaves salvas somente nesta sessão"
+              className="flex items-center gap-1 px-2.5 py-1 bg-cyan-950/50 hover:bg-cyan-900/70 border border-cyan-700/50 rounded-md text-xs font-semibold text-cyan-300 transition-colors"
+            >
+              💨 Sessão
+            </button>
+          ) : null}
           <button
             onClick={() => {
               setTempConfig(config);
@@ -2775,6 +3315,26 @@ export function App() {
           onImportTasks={importTasksToDB}
           onClearCompleted={clearCompletedTasks}
           onDownloadAsset={downloadAsset}
+          onOpenRoutine={(routineId) => {
+            setSelectedRoutineId(routineId);
+            setActiveAdminTab('routines');
+          }}
+        />
+      ) : activeAdminTab === 'routines' ? (
+        <RoutinesView
+          routines={routines}
+          tasks={tasks}
+          assetsByTaskId={assetsByTaskId}
+          selectedRoutineId={selectedRoutineId}
+          onSelectRoutine={setSelectedRoutineId}
+          onOpenCreateRoutine={() => setEditingRoutine({})}
+          onEditRoutine={(r) => setEditingRoutine(r)}
+          onToggleRoutine={handleToggleRoutine}
+          onDeleteRoutine={handleDeleteRoutine}
+          onRunRoutineNow={(r) => triggerRoutineExecution(r, { manual: true })}
+          onConsolidateRoutine={handleConsolidateRoutine}
+          onOpenTask={(t) => setEditingTask(t)}
+          onOpenKanban={() => setActiveAdminTab('kanban')}
         />
       ) : (
         <div className="flex-1 flex overflow-hidden">
@@ -3272,6 +3832,31 @@ export function App() {
                       className="w-full accent-blue-500 h-1 bg-slate-800 rounded"
                     />
                   </div>
+
+                  <div className="pt-2 border-t border-slate-800/70 space-y-1.5">
+                    <label className="block text-[10px] text-slate-400">
+                      Texto para testar a voz:
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={voiceTestText}
+                      onChange={(e) => handleVoiceTestTextChange(e.target.value)}
+                      placeholder="Digite uma frase para testar a voz deste agente..."
+                      className="w-full bg-[#0d1322] border border-slate-800/80 p-1.5 rounded-lg text-[11px] text-slate-200 placeholder-slate-600 resize-y focus:outline-none focus:border-blue-500 custom-scrollbar"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleTestAgentVoice}
+                      disabled={Boolean(speakingAgent) && !isTestingVoice}
+                      className={`w-full py-1.5 rounded-lg text-[11px] font-bold transition-colors border disabled:opacity-40 disabled:cursor-not-allowed ${
+                        isTestingVoice
+                          ? 'bg-red-900/70 hover:bg-red-800/80 text-red-100 border-red-600/60'
+                          : 'bg-blue-600/85 hover:bg-blue-500 text-white border-blue-500/60'
+                      }`}
+                    >
+                      {isTestingVoice ? '⏹ Parar Teste' : '▶ Play'}
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -3411,12 +3996,38 @@ export function App() {
         </div>
       )}
 
+      <RoutineFormModal
+        isOpen={Boolean(editingRoutine)}
+        editingRoutine={editingRoutine}
+        agents={agents}
+        onSave={handleSaveRoutine}
+        onClose={() => setEditingRoutine(null)}
+      />
+
       <ConfigModal
         isOpen={isConfigOpen}
         tempConfig={tempConfig}
         setTempConfig={setTempConfig}
+        secretsMode={secretsMode}
+        isVaultLocked={isVaultLocked}
+        hasVault={hasEncryptedVault()}
+        onOpenUnlockModal={() => {
+          setIsConfigOpen(false);
+          setIsUnlockModalOpen(true);
+        }}
+        onLockVault={handleLockVault}
         onSave={handleSaveConfig}
         onClose={() => setIsConfigOpen(false)}
+      />
+
+      <VaultUnlockModal
+        isOpen={isUnlockModalOpen}
+        mode={isFirstAccess && !hasEncryptedVault() ? 'setup' : 'login'}
+        adminName={config.adminName}
+        onUnlock={handleUnlockVault}
+        onSetupVault={handleSetupVault}
+        onContinueWithoutSecrets={() => setIsUnlockModalOpen(false)}
+        onResetVault={handleResetVault}
       />
     </div>
   );
