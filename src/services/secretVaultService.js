@@ -3,11 +3,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { gcm } from '@noble/ciphers/aes.js';
 
 export const VAULT_STORAGE_KEY = 'cfg_secrets_vault';
-export const SECRETS_MODE_KEY = 'cfg_secrets_mode';
-export const SESSION_API_KEY = 'cfg_session_api_key';
-export const SESSION_GH_TOKEN = 'cfg_session_gh_token';
 
-const VALID_MODES = new Set(['plain', 'session', 'vault']);
 const WEBCRYPTO_PBKDF2_ITERATIONS = 310000;
 const NOBLE_PBKDF2_ITERATIONS = 150000;
 
@@ -40,76 +36,24 @@ export function hasEncryptedVault() {
   }
 }
 
-export function getSecretsMode() {
-  try {
-    const stored = localStorage.getItem(SECRETS_MODE_KEY);
-    if (stored && VALID_MODES.has(stored)) {
-      return stored;
-    }
-    if (hasEncryptedVault()) {
-      return 'vault';
-    }
-    return 'plain';
-  } catch {
-    return 'plain';
-  }
-}
-
-export function setSecretsMode(mode) {
-  const normalized = VALID_MODES.has(mode) ? mode : 'plain';
-  localStorage.setItem(SECRETS_MODE_KEY, normalized);
-  return normalized;
-}
-
 export function isFirstAccessSetup() {
-  try {
-    return !localStorage.getItem(SECRETS_MODE_KEY) && !hasEncryptedVault();
-  } catch {
-    return false;
-  }
-}
-
-export function clearSecretsMode() {
-  try {
-    localStorage.removeItem(SECRETS_MODE_KEY);
-  } catch {
-    // ignore storage errors
-  }
+  return !hasEncryptedVault();
 }
 
 export function clearPlaintextSecretsFromLocalStorage() {
   try {
     localStorage.removeItem('cfg_api_key');
     localStorage.removeItem('cfg_gh_token');
+    localStorage.removeItem('cfg_secrets_mode');
   } catch {
     // ignore storage errors
-  }
-}
-
-export function saveSessionSecrets({ apiKey = '', ghToken = '' } = {}) {
-  try {
-    sessionStorage.setItem(SESSION_API_KEY, String(apiKey ?? ''));
-    sessionStorage.setItem(SESSION_GH_TOKEN, String(ghToken ?? ''));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-export function loadSessionSecrets() {
-  try {
-    return {
-      apiKey: sessionStorage.getItem(SESSION_API_KEY) || '',
-      ghToken: sessionStorage.getItem(SESSION_GH_TOKEN) || '',
-    };
-  } catch {
-    return { apiKey: '', ghToken: '' };
   }
 }
 
 export function clearSessionSecrets() {
   try {
-    sessionStorage.removeItem(SESSION_API_KEY);
-    sessionStorage.removeItem(SESSION_GH_TOKEN);
+    sessionStorage.removeItem('cfg_session_api_key');
+    sessionStorage.removeItem('cfg_session_gh_token');
   } catch {
     // ignore storage errors
   }
@@ -265,7 +209,6 @@ export async function encryptSecretsToVault({ apiKey = '', ghToken = '' } = {}, 
     passphrase
   );
   localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(vaultObj));
-  setSecretsMode('vault');
   clearPlaintextSecretsFromLocalStorage();
   clearSessionSecrets();
   return vaultObj;

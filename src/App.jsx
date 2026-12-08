@@ -26,10 +26,7 @@ import KanbanBoardView from './components/KanbanBoardView';
 import ConfigModal from './components/ConfigModal';
 import VaultUnlockModal from './components/VaultUnlockModal';
 import {
-  getSecretsMode,
-  setSecretsMode as persistSecretsMode,
   isFirstAccessSetup,
-  clearSecretsMode,
   hasEncryptedVault,
   encryptSecretsToVault,
   decryptSecretsFromVault,
@@ -79,14 +76,9 @@ export function App() {
   const [config, setConfig] = useState(loadConfigFromStorage);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [tempConfig, setTempConfig] = useState(config);
-  const [secretsMode, setSecretsMode] = useState(() => getSecretsMode());
   const [isFirstAccess, setIsFirstAccess] = useState(() => isFirstAccessSetup());
-  const [isVaultLocked, setIsVaultLocked] = useState(
-    () => getSecretsMode() === 'vault' && hasEncryptedVault()
-  );
-  const [isUnlockModalOpen, setIsUnlockModalOpen] = useState(
-    () => isFirstAccessSetup() || (getSecretsMode() === 'vault' && hasEncryptedVault())
-  );
+  const [isVaultLocked, setIsVaultLocked] = useState(() => hasEncryptedVault());
+  const [isUnlockModalOpen, setIsUnlockModalOpen] = useState(true);
   const vaultPassphraseRef = useRef('');
   const [activeAdminTab, setActiveAdminTab] = useState('chat');
   const [showLeftPanel, setShowLeftPanel] = useState(true);
@@ -419,7 +411,6 @@ export function App() {
     );
     vaultPassphraseRef.current = passphrase;
     saveConfigToStorage(config);
-    setSecretsMode('vault');
     setIsFirstAccess(false);
     setIsVaultLocked(false);
     setIsUnlockModalOpen(false);
@@ -456,49 +447,34 @@ export function App() {
     removeEncryptedVault();
     clearPlaintextSecretsFromLocalStorage();
     clearSessionSecrets();
-    clearSecretsMode();
     vaultPassphraseRef.current = '';
     setConfig((prev) => ({ ...prev, apiKey: '', ghToken: '' }));
     setTempConfig((prev) => ({ ...prev, apiKey: '', ghToken: '' }));
-    setSecretsMode('plain');
     setIsVaultLocked(false);
     setIsFirstAccess(true);
     setIsUnlockModalOpen(true);
   };
 
   const handleSaveConfig = async (vaultOpts = {}) => {
-    const nextMode = vaultOpts?.secretsMode || secretsMode;
+    const hasSecretValues = Boolean(
+      (tempConfig.apiKey || '').trim() || (tempConfig.ghToken || '').trim()
+    );
+    const pass = (vaultOpts?.vaultPassword || '').trim() || vaultPassphraseRef.current;
 
-    if (nextMode === 'vault') {
-      const pass = (vaultOpts?.vaultPassword || '').trim() || vaultPassphraseRef.current;
+    if (hasEncryptedVault() || hasSecretValues || (vaultOpts?.vaultPassword || '').trim()) {
       if (!pass) {
-        throw new Error('Informe uma senha para proteger o cofre.');
+        throw new Error('Crie uma senha de acesso para salvar sua API Key ou GitHub Token.');
       }
       await encryptSecretsToVault(
         { apiKey: tempConfig.apiKey || '', ghToken: tempConfig.ghToken || '' },
         pass
       );
       vaultPassphraseRef.current = pass;
-      setSecretsMode('vault');
-      setIsVaultLocked(false);
-      saveConfigToStorage(tempConfig);
-    } else if (nextMode === 'session') {
-      removeEncryptedVault();
-      persistSecretsMode('session');
-      saveConfigToStorage(tempConfig);
-      vaultPassphraseRef.current = '';
-      setSecretsMode('session');
-      setIsVaultLocked(false);
-    } else {
-      removeEncryptedVault();
-      persistSecretsMode('plain');
-      saveConfigToStorage(tempConfig);
-      vaultPassphraseRef.current = '';
-      setSecretsMode('plain');
+      setIsFirstAccess(false);
       setIsVaultLocked(false);
     }
 
-    setIsFirstAccess(false);
+    saveConfigToStorage(tempConfig);
     setConfig(tempConfig);
     setIsConfigOpen(false);
   };
@@ -3229,7 +3205,7 @@ export function App() {
             </svg>
             GitHub
           </a>
-          {isFirstAccess && !hasEncryptedVault() ? (
+          {!hasEncryptedVault() ? (
             <button
               onClick={() => setIsUnlockModalOpen(true)}
               title="Criar senha de acesso para proteger o aplicativo"
@@ -3237,36 +3213,23 @@ export function App() {
             >
               🔑 Criar Senha
             </button>
-          ) : secretsMode === 'vault' ? (
-            isVaultLocked ? (
-              <button
-                onClick={() => setIsUnlockModalOpen(true)}
-                title="Fazer login para liberar suas chaves salvas"
-                className="flex items-center gap-1 px-2.5 py-1 bg-amber-950/60 hover:bg-amber-900/70 border border-amber-600/60 rounded-md text-xs font-bold text-amber-300 transition-colors"
-              >
-                🔑 Entrar
-              </button>
-            ) : (
-              <button
-                onClick={handleLockVault}
-                title="Sair, limpar chaves da memória e voltar à tela de login"
-                className="flex items-center gap-1 px-2.5 py-1 bg-slate-800/80 hover:bg-red-950/70 border border-slate-700/60 hover:border-red-700/60 rounded-md text-xs font-semibold text-slate-300 hover:text-red-200 transition-colors"
-              >
-                🚪 Sair
-              </button>
-            )
-          ) : secretsMode === 'session' ? (
+          ) : isVaultLocked ? (
             <button
-              onClick={() => {
-                setTempConfig(config);
-                setIsConfigOpen(true);
-              }}
-              title="Chaves salvas somente nesta sessão"
-              className="flex items-center gap-1 px-2.5 py-1 bg-cyan-950/50 hover:bg-cyan-900/70 border border-cyan-700/50 rounded-md text-xs font-semibold text-cyan-300 transition-colors"
+              onClick={() => setIsUnlockModalOpen(true)}
+              title="Fazer login para liberar suas chaves salvas"
+              className="flex items-center gap-1 px-2.5 py-1 bg-amber-950/60 hover:bg-amber-900/70 border border-amber-600/60 rounded-md text-xs font-bold text-amber-300 transition-colors"
             >
-              💨 Sessão
+              🔑 Entrar
             </button>
-          ) : null}
+          ) : (
+            <button
+              onClick={handleLockVault}
+              title="Sair, limpar chaves da memória e voltar à tela de login"
+              className="flex items-center gap-1 px-2.5 py-1 bg-slate-800/80 hover:bg-red-950/70 border border-slate-700/60 hover:border-red-700/60 rounded-md text-xs font-semibold text-slate-300 hover:text-red-200 transition-colors"
+            >
+              🚪 Sair
+            </button>
+          )}
           <button
             onClick={() => {
               setTempConfig(config);
@@ -4008,7 +3971,6 @@ export function App() {
         isOpen={isConfigOpen}
         tempConfig={tempConfig}
         setTempConfig={setTempConfig}
-        secretsMode={secretsMode}
         isVaultLocked={isVaultLocked}
         hasVault={hasEncryptedVault()}
         onOpenUnlockModal={() => {

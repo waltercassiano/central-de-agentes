@@ -16,7 +16,7 @@ Em vez de amarrar agentes em grafos complexos para trabalho colaborativo, a Cent
 - **MCP (Model Context Protocol) plugável por agente**: conecte um servidor MCP SSE e ative ferramentas individuais por agente com um clique. Suporta chamadas nativas (`bindTools`), modo **XML (`<tool_call>`)** e fallback automático para JSON.
 - **Kanban com Fila, Sub-tarefas, Assets e QA**: converta conclusões do chat em cards (`[TAREFA: ...]`), quebre demandas em `[SUBTAREFA: ...]`, gere arquivos embutidos (`[ASSET: ...]`, ` ```file:...``` `) e rode auditoria automática de Qualidade (QA).
 - **Rotinas Agendadas (`⏰ Rotinas`)**: criação automática de tarefas periódicas no Kanban (intervalo, diário ou semanal) com memória da última execução e consolidação de período.
-- **Login Local e Proteção de Chaves**: tela de primeiro acesso e proteção criptografada da API Key e GitHub Token no navegador (com modos **Login com Senha**, **Somente Sessão** ou **Local Direto**).
+- **Login Local e Proteção de Chaves**: tela de primeiro acesso com proteção criptografada obrigatória da API Key e GitHub Token no navegador (sem armazenamento em texto puro).
 - **Privacidade Total (BYOK — Bring Your Own Key)**: sem backend intermediário. Chaves de API, histórico de chat, cards e arquivos anexados ficam salvos exclusivamente no seu navegador (`localStorage` + `IndexedDB`). Compatível com qualquer endpoint OpenAI-compatível (**OpenAI, OpenRouter, Groq, Ollama, LM Studio**, etc.).
 - **Voz opcional (Web Speech API)**: leitura automática das respostas, ditado por voz direto no navegador e prévia/teste de voz por agente.
 

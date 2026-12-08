@@ -20,7 +20,6 @@ export default function ConfigModal({
   isOpen,
   tempConfig,
   setTempConfig,
-  secretsMode = 'plain',
   isVaultLocked = false,
   hasVault = false,
   onOpenUnlockModal,
@@ -28,7 +27,6 @@ export default function ConfigModal({
   onSave,
   onClose,
 }) {
-  const [selectedMode, setSelectedMode] = useState(secretsMode);
   const [vaultPassword, setVaultPassword] = useState('');
   const [vaultPasswordConfirm, setVaultPasswordConfirm] = useState('');
   const [changePassword, setChangePassword] = useState(false);
@@ -37,43 +35,48 @@ export default function ConfigModal({
 
   useEffect(() => {
     if (isOpen) {
-      setSelectedMode(secretsMode || 'plain');
       setVaultPassword('');
       setVaultPasswordConfirm('');
       setChangePassword(false);
       setSaving(false);
       setVaultError('');
     }
-  }, [isOpen, secretsMode]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
-  const isSecretsInputLocked = Boolean(selectedMode === 'vault' && hasVault && isVaultLocked);
+  const isSecretsInputLocked = Boolean(hasVault && isVaultLocked);
 
   const handleSaveClick = async () => {
     setVaultError('');
-    if (selectedMode === 'vault') {
-      if (isVaultLocked && hasVault) {
-        setVaultError('Faça login antes de salvar alterações no modo Login com Senha.');
+    if (isVaultLocked && hasVault) {
+      setVaultError('Faça login antes de salvar alterações.');
+      return;
+    }
+
+    const hasSecretValues = Boolean(
+      (tempConfig.apiKey || '').trim() || (tempConfig.ghToken || '').trim()
+    );
+    const wantsPasswordSet = Boolean(
+      changePassword ||
+        (!hasVault && (hasSecretValues || vaultPassword.trim() || vaultPasswordConfirm.trim()))
+    );
+
+    if (wantsPasswordSet) {
+      if (vaultPassword.trim().length < 4) {
+        setVaultError('A senha deve ter pelo menos 4 caracteres.');
         return;
       }
-      if (!hasVault || changePassword) {
-        if (vaultPassword.trim().length < 4) {
-          setVaultError('A senha deve ter pelo menos 4 caracteres.');
-          return;
-        }
-        if (vaultPassword !== vaultPasswordConfirm) {
-          setVaultError('A confirmação da senha não confere.');
-          return;
-        }
+      if (vaultPassword !== vaultPasswordConfirm) {
+        setVaultError('A confirmação da senha não confere.');
+        return;
       }
     }
 
     setSaving(true);
     try {
       await onSave?.({
-        secretsMode: selectedMode,
-        vaultPassword: !hasVault || changePassword ? vaultPassword : '',
+        vaultPassword: wantsPasswordSet ? vaultPassword : '',
       });
     } catch (err) {
       setVaultError(err?.message || 'Não foi possível salvar as configurações.');
@@ -184,156 +187,121 @@ export default function ConfigModal({
         <div className="p-3 bg-[#05080e] border border-purple-500/30 rounded-xl space-y-2.5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="font-bold text-purple-300">
-              🔐 Proteção das Chaves (API Key &amp; GitHub Token)
+              🔐 Proteção das Chaves (Login com Senha)
             </span>
-            <div className="flex items-center gap-1.5">
-              {hasVault && (
-                <span
-                  className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${
-                    isVaultLocked
-                      ? 'bg-amber-950/60 border-amber-600/60 text-amber-300'
-                      : 'bg-emerald-950/60 border-emerald-600/60 text-emerald-300'
-                  }`}
-                >
-                  {isVaultLocked ? '🔒 Desconectado' : '✅ Logado'}
-                </span>
-              )}
-            </div>
+            <span
+              className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${
+                !hasVault
+                  ? 'bg-slate-900 border-slate-700 text-slate-300'
+                  : isVaultLocked
+                  ? 'bg-amber-950/60 border-amber-600/60 text-amber-300'
+                  : 'bg-emerald-950/60 border-emerald-600/60 text-emerald-300'
+              }`}
+            >
+              {!hasVault ? '⚠️ Sem senha' : isVaultLocked ? '🔒 Desconectado' : '✅ Logado'}
+            </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5">
-            {[
-              { id: 'vault', label: '🔐 Login com Senha' },
-              { id: 'session', label: '💨 Somente Sessão' },
-              { id: 'plain', label: '⚡ Local Direto' },
-            ].map((opt) => (
+          <p className="text-[11px] text-slate-400 leading-relaxed">
+            Suas chaves (<span className="font-mono">API Key</span> e{' '}
+            <span className="font-mono">GitHub Token</span>) são armazenadas somente cifradas no
+            navegador. Enquanto logado, ficam apenas na memória desta aba.
+          </p>
+
+          {isVaultLocked && hasVault ? (
+            <div className="p-2.5 rounded-lg bg-amber-950/40 border border-amber-700/60 flex items-center justify-between gap-2">
+              <span className="text-[11px] text-amber-200">
+                Você está no Modo Demo (sem login). Faça login para visualizar ou editar suas chaves
+                salvas.
+              </span>
               <button
-                key={opt.id}
                 type="button"
-                onClick={() => {
-                  setSelectedMode(opt.id);
-                  setVaultError('');
-                }}
-                className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold transition-all ${
-                  selectedMode === opt.id
-                    ? 'bg-purple-600/80 border-purple-400 text-white shadow'
-                    : 'bg-[#090d16] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                }`}
+                onClick={() => onOpenUnlockModal?.()}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold shrink-0"
               >
-                {opt.label}
+                🔑 Fazer Login
               </button>
-            ))}
-          </div>
-
-          {selectedMode === 'vault' && (
-            <div className="space-y-2 pt-1">
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                Protege sua API Key e GitHub Token com criptografia local no navegador. Enquanto
-                logado, as chaves ficam apenas na memória desta aba.
-              </p>
-
-              {isVaultLocked && hasVault ? (
-                <div className="p-2.5 rounded-lg bg-amber-950/40 border border-amber-700/60 flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-amber-200">
-                    Você está no Modo Demo (sem login). Faça login para visualizar ou editar suas
-                    chaves salvas.
+            </div>
+          ) : (
+            <>
+              {hasVault && !changePassword ? (
+                <div className="p-2 rounded-lg bg-emerald-950/30 border border-emerald-700/50 flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] text-emerald-300 font-medium">
+                    ✅ Login ativo — chaves cifradas no navegador e recifradas ao salvar
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => onOpenUnlockModal?.()}
-                    className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold shrink-0"
-                  >
-                    🔑 Fazer Login
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChangePassword(true);
+                        setVaultPassword('');
+                        setVaultPasswordConfirm('');
+                      }}
+                      className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[10px] font-semibold"
+                    >
+                      🔑 Alterar senha
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onLockVault?.()}
+                      className="px-2 py-1 rounded bg-amber-900/70 hover:bg-amber-800 text-amber-100 border border-amber-700/60 text-[10px] font-semibold"
+                    >
+                      🚪 Sair agora
+                    </button>
+                  </div>
                 </div>
               ) : (
-                <>
-                  {hasVault && !changePassword ? (
-                    <div className="p-2 rounded-lg bg-emerald-950/30 border border-emerald-700/50 flex items-center justify-between gap-2 flex-wrap">
-                      <span className="text-[11px] text-emerald-300 font-medium">
-                        ✅ Login ativo — chaves cifradas no navegador e recifradas ao salvar
-                      </span>
-                      <div className="flex items-center gap-1.5">
+                <div className="space-y-2">
+                  {!hasVault && (
+                    <p className="text-[10px] text-amber-300/90 leading-snug">
+                      Para salvar uma API Key ou GitHub Token, defina sua senha de acesso abaixo
+                      (opcional se for salvar apenas preferências no Modo Demo).
+                    </p>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">
+                        {hasVault ? 'Nova Senha de Acesso (mín. 4):' : 'Senha de Acesso (mín. 4):'}
+                      </label>
+                      <input
+                        type="password"
+                        value={vaultPassword}
+                        onChange={(e) => setVaultPassword(e.target.value)}
+                        placeholder="Mínimo 4 caracteres"
+                        className="w-full bg-[#090d16] border border-slate-800 focus:border-purple-500 p-2 rounded-lg text-emerald-300 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">
+                        Confirmar Senha:
+                      </label>
+                      <input
+                        type="password"
+                        value={vaultPasswordConfirm}
+                        onChange={(e) => setVaultPasswordConfirm(e.target.value)}
+                        placeholder="Repita a senha"
+                        className="w-full bg-[#090d16] border border-slate-800 focus:border-purple-500 p-2 rounded-lg text-emerald-300 focus:outline-none"
+                      />
+                    </div>
+                    {hasVault && (
+                      <div className="sm:col-span-2 flex justify-end">
                         <button
                           type="button"
                           onClick={() => {
-                            setChangePassword(true);
+                            setChangePassword(false);
                             setVaultPassword('');
                             setVaultPasswordConfirm('');
                           }}
-                          className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[10px] font-semibold"
+                          className="text-[10px] text-slate-400 hover:text-slate-200 underline"
                         >
-                          🔑 Alterar senha
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onLockVault?.()}
-                          className="px-2 py-1 rounded bg-amber-900/70 hover:bg-amber-800 text-amber-100 border border-amber-700/60 text-[10px] font-semibold"
-                        >
-                          🚪 Sair agora
+                          Manter senha atual
                         </button>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-[10px] text-slate-400 mb-1">
-                          {hasVault ? 'Nova Senha Mestra / PIN (mín. 4):' : 'Senha Mestra / PIN (mín. 4):'}
-                        </label>
-                        <input
-                          type="password"
-                          value={vaultPassword}
-                          onChange={(e) => setVaultPassword(e.target.value)}
-                          placeholder="Mínimo 4 caracteres"
-                          className="w-full bg-[#090d16] border border-slate-800 focus:border-purple-500 p-2 rounded-lg text-emerald-300 focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] text-slate-400 mb-1">
-                          Confirmar Senha:
-                        </label>
-                        <input
-                          type="password"
-                          value={vaultPasswordConfirm}
-                          onChange={(e) => setVaultPasswordConfirm(e.target.value)}
-                          placeholder="Repita a senha"
-                          className="w-full bg-[#090d16] border border-slate-800 focus:border-purple-500 p-2 rounded-lg text-emerald-300 focus:outline-none"
-                        />
-                      </div>
-                      {hasVault && (
-                        <div className="sm:col-span-2 flex justify-end">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setChangePassword(false);
-                              setVaultPassword('');
-                              setVaultPasswordConfirm('');
-                            }}
-                            className="text-[10px] text-slate-400 hover:text-slate-200 underline"
-                          >
-                            Manter senha atual
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </>
+                    )}
+                  </div>
+                </div>
               )}
-            </div>
-          )}
-
-          {selectedMode === 'session' && (
-            <p className="text-[11px] text-cyan-200/90 leading-relaxed pt-1">
-              💨 As chaves ficam armazenadas apenas nesta aba (<span className="font-mono">sessionStorage</span>)
-              e são removidas do <span className="font-mono">localStorage</span>. Ao fechar a aba, elas somem.
-            </p>
-          )}
-
-          {selectedMode === 'plain' && (
-            <p className="text-[11px] text-slate-400 leading-relaxed pt-1">
-              ⚡ As chaves ficam salvas diretamente no <span className="font-mono">localStorage</span> sem senha
-              (indicado apenas para uso em máquina pessoal).
-            </p>
+            </>
           )}
         </div>
 

@@ -10,8 +10,8 @@
 
 A **Central de Agentes** é uma aplicação client-side sem backend intermediário:
 
-- Chaves de API (`API Key`, `GitHub Token`), histórico e tarefas permanecem exclusivamente no navegador do usuário (`localStorage`, `sessionStorage` ou `IndexedDB`).
-- Quando o modo **Login com Senha** está ativado, as chaves são protegidas no navegador por senha local (derivação de chave + cifra autenticada) e mantidas apenas na memória da aba durante a sessão autenticada.
+- Chaves de API (`API Key`, `GitHub Token`) nunca são armazenadas em texto puro no navegador: são persistidas apenas de forma criptografada com senha local (derivação de chave + cifra autenticada) e mantidas somente na memória da aba ativa após o login.
+- Histórico de chat, tarefas e preferências não sensíveis permanecem exclusivamente no navegador do usuário (`localStorage` e `IndexedDB`), sem backend intermediário.
 - Cabeçalhos de proteção HTTP (`CSP`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) são aplicados na imagem Docker/Nginx oficial.
 
 ## Verificações Automatizadas
