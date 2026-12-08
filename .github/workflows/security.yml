@@ -139,7 +139,7 @@ jobs:
 
       - name: Upload Semgrep Report Artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: semgrep-report
           path: security-reports/semgrep.*
@@ -237,7 +237,7 @@ jobs:
 
       - name: Upload Trivy Report Artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: trivy-report
           path: security-reports/trivy.*
