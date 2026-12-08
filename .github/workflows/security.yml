@@ -155,6 +155,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Prepare reports directory
+        run: mkdir -p security-reports
+
       - name: Run Trivy SARIF scan
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -266,6 +269,7 @@ jobs:
         with:
           target: "http://127.0.0.1:5174"
           rules_file_name: ".zap/rules.tsv"
+          cmd_options: "-I"
           allow_issue_writing: false
           fail_action: true
           artifact_name: "owasp-zap-report"

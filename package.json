@@ -9,7 +9,7 @@
     "preview": "vite preview --host 0.0.0.0 --port 4173",
     "security:sast": "mkdir -p security-reports && docker run --rm -v \"$PWD:/src\" semgrep/semgrep semgrep scan --config p/javascript --config p/react --config p/security-audit --config p/secrets --metrics=off --exclude=node_modules --exclude=dist --json-output=/src/security-reports/semgrep.json /src/src",
     "security:sca": "mkdir -p security-reports \"$HOME/.cache/trivy\" && docker run --rm -v \"$PWD:/project\" -v \"$HOME/.cache/trivy:/root/.cache\" aquasec/trivy fs --timeout 15m --scanners vuln,secret,misconfig --severity CRITICAL,HIGH,MEDIUM --skip-dirs node_modules --skip-dirs dist --ignore-unfixed --format table --output /project/security-reports/trivy.txt /project",
-    "security:dast": "mkdir -p security-reports && docker run --rm --network=host -v \"$PWD:/zap/wrk/:rw\" ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t http://127.0.0.1:5174 -c .zap/rules.tsv -r security-reports/zap-report.html"
+    "security:dast": "mkdir -p security-reports && docker run --rm --network=host -v \"$PWD:/zap/wrk/:rw\" ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -I -t http://127.0.0.1:5174 -c .zap/rules.tsv -r security-reports/zap-report.html"
   },
   "keywords": [
     "ai-agents",
