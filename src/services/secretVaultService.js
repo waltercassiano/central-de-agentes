@@ -1,11 +1,16 @@
 import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { gcm } from '@noble/ciphers/aes.js';
+import { evaluatePassphrase } from './passphrasePolicy.js';
 
 export const VAULT_STORAGE_KEY = 'cfg_secrets_vault';
+export const VAULT_VERSION = 2;
 
-const WEBCRYPTO_PBKDF2_ITERATIONS = 310000;
-const NOBLE_PBKDF2_ITERATIONS = 150000;
+// OWASP 2023+ recommends 600,000 iterations for PBKDF2-HMAC-SHA256
+export const WEBCRYPTO_PBKDF2_ITERATIONS = 600000;
+// Pure JS fallback on HTTP LAN uses 210,000 iterations to balance protection without freezing the UI
+export const NOBLE_PBKDF2_ITERATIONS = 210000;
+const MAX_PBKDF2_ITERATIONS = 5000000;
 
 /**
  * Returns true when running in a Secure Context where Web Crypto SubtleCrypto is available
@@ -82,6 +87,11 @@ function getRandomBytes(len) {
   return out;
 }
 
+function buildVaultAad(version, kdf, alg, iterations) {
+  if (version !== 2) return undefined;
+  return new TextEncoder().encode(`central-vault:v${version}:${kdf}:${alg}:${iterations}`);
+}
+
 async function deriveWebCryptoAesKey(passphraseBytes, saltBytes, iterations, usages) {
   const subtle = globalThis.crypto.subtle;
   const baseKey = await subtle.importKey('raw', passphraseBytes, 'PBKDF2', false, ['deriveKey']);
@@ -100,13 +110,24 @@ async function deriveWebCryptoAesKey(passphraseBytes, saltBytes, iterations, usa
 }
 
 /**
- * Encrypts a JSON-serializable payload with PBKDF2-SHA256 + AES-256-GCM.
+ * Encrypts a JSON-serializable payload with PBKDF2-SHA256 + AES-256-GCM (v2 with AAD).
  * Produces an interoperable envelope across Web Crypto and @noble fallbacks.
  */
-export async function encryptPayload(payloadObj, passphrase, { forceFallback = false } = {}) {
+export async function encryptPayload(
+  payloadObj,
+  passphrase,
+  { forceFallback = false, enforcePolicy = true, contextTerms = [] } = {}
+) {
   const normalizedPass = String(passphrase ?? '');
-  if (!normalizedPass) {
-    throw new Error('Informe uma senha para criptografar o cofre.');
+  if (!normalizedPass || !normalizedPass.trim()) {
+    throw new Error('Informe uma senha mestra para criptografar o cofre.');
+  }
+
+  if (enforcePolicy) {
+    const assessment = evaluatePassphrase(normalizedPass, { contextTerms });
+    if (!assessment.valid) {
+      throw new Error(assessment.errors[0] || 'A senha mestra não atende aos critérios de segurança.');
+    }
   }
 
   const encoder = new TextEncoder();
@@ -116,12 +137,15 @@ export async function encryptPayload(payloadObj, passphrase, { forceFallback = f
   const iv = getRandomBytes(12);
   const useWebCrypto = !forceFallback && hasWebCryptoSubtle();
   const iterations = useWebCrypto ? WEBCRYPTO_PBKDF2_ITERATIONS : NOBLE_PBKDF2_ITERATIONS;
+  const kdf = 'PBKDF2-SHA256';
+  const alg = 'AES-256-GCM';
+  const aad = buildVaultAad(VAULT_VERSION, kdf, alg, iterations);
 
   let ciphertextBytes;
   if (useWebCrypto) {
     const aesKey = await deriveWebCryptoAesKey(passphraseBytes, salt, iterations, ['encrypt']);
     const encryptedBuf = await globalThis.crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv },
+      { name: 'AES-GCM', iv, additionalData: aad },
       aesKey,
       plaintext
     );
@@ -131,13 +155,13 @@ export async function encryptPayload(payloadObj, passphrase, { forceFallback = f
       c: iterations,
       dkLen: 32,
     });
-    ciphertextBytes = gcm(derivedKey, iv).encrypt(plaintext);
+    ciphertextBytes = gcm(derivedKey, iv, aad).encrypt(plaintext);
   }
 
   return {
-    v: 1,
-    kdf: 'PBKDF2-SHA256',
-    alg: 'AES-256-GCM',
+    v: VAULT_VERSION,
+    kdf,
+    alg,
     iterations,
     salt: bytesToBase64(salt),
     iv: bytesToBase64(iv),
@@ -146,7 +170,7 @@ export async function encryptPayload(payloadObj, passphrase, { forceFallback = f
 }
 
 /**
- * Decrypts a vault envelope with PBKDF2-SHA256 + AES-256-GCM.
+ * Decrypts a vault envelope (v1 legacy without AAD, or v2 with AAD) using PBKDF2-SHA256 + AES-256-GCM.
  * Automatically uses Web Crypto or @noble fallback depending on environment.
  */
 export async function decryptPayload(vaultObj, passphrase, { forceFallback = false } = {}) {
@@ -154,14 +178,23 @@ export async function decryptPayload(vaultObj, passphrase, { forceFallback = fal
   if (!normalizedPass) {
     throw new Error('Senha incorreta ou cofre inválido.');
   }
+
+  const version = Number(vaultObj?.v);
+  const iterations = Number(vaultObj?.iterations);
+  const kdf = vaultObj?.kdf;
+  const alg = vaultObj?.alg;
+
   if (
     !vaultObj ||
-    vaultObj.v !== 1 ||
+    (version !== 1 && version !== 2) ||
+    (kdf !== undefined && kdf !== 'PBKDF2-SHA256') ||
+    (alg !== undefined && alg !== 'AES-256-GCM') ||
     !vaultObj.salt ||
     !vaultObj.iv ||
     !vaultObj.ciphertext ||
-    !Number.isFinite(Number(vaultObj.iterations)) ||
-    Number(vaultObj.iterations) < 1
+    !Number.isInteger(iterations) ||
+    iterations < 1 ||
+    iterations > MAX_PBKDF2_ITERATIONS
   ) {
     throw new Error('Senha incorreta ou cofre inválido.');
   }
@@ -173,14 +206,15 @@ export async function decryptPayload(vaultObj, passphrase, { forceFallback = fal
     const salt = base64ToBytes(vaultObj.salt);
     const iv = base64ToBytes(vaultObj.iv);
     const ciphertextBytes = base64ToBytes(vaultObj.ciphertext);
-    const iterations = Number(vaultObj.iterations);
     const useWebCrypto = !forceFallback && hasWebCryptoSubtle();
+    const aad = buildVaultAad(version, kdf, alg, iterations);
 
     let plaintextBytes;
     if (useWebCrypto) {
       const aesKey = await deriveWebCryptoAesKey(passphraseBytes, salt, iterations, ['decrypt']);
+      const aesParams = aad ? { name: 'AES-GCM', iv, additionalData: aad } : { name: 'AES-GCM', iv };
       const decryptedBuf = await globalThis.crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv },
+        aesParams,
         aesKey,
         ciphertextBytes
       );
@@ -190,7 +224,9 @@ export async function decryptPayload(vaultObj, passphrase, { forceFallback = fal
         c: iterations,
         dkLen: 32,
       });
-      plaintextBytes = gcm(derivedKey, iv).decrypt(ciphertextBytes);
+      plaintextBytes = (aad ? gcm(derivedKey, iv, aad) : gcm(derivedKey, iv)).decrypt(
+        ciphertextBytes
+      );
     }
 
     const parsed = JSON.parse(decoder.decode(plaintextBytes));
@@ -203,10 +239,15 @@ export async function decryptPayload(vaultObj, passphrase, { forceFallback = fal
   }
 }
 
-export async function encryptSecretsToVault({ apiKey = '', ghToken = '' } = {}, passphrase) {
+export async function encryptSecretsToVault(
+  { apiKey = '', ghToken = '' } = {},
+  passphrase,
+  options = {}
+) {
   const vaultObj = await encryptPayload(
     { apiKey: String(apiKey ?? ''), ghToken: String(ghToken ?? '') },
-    passphrase
+    passphrase,
+    options
   );
   localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(vaultObj));
   clearPlaintextSecretsFromLocalStorage();
@@ -226,6 +267,30 @@ export async function decryptSecretsFromVault(passphrase) {
     throw new Error('Senha incorreta ou cofre inválido.');
   }
   return decryptPayload(vaultObj, passphrase);
+}
+
+export function getVaultMetadata() {
+  try {
+    const raw = localStorage.getItem(VAULT_STORAGE_KEY);
+    if (!raw || !raw.trim()) return null;
+    const parsed = JSON.parse(raw);
+    const version = Number(parsed?.v) || 1;
+    const iterations = Number(parsed?.iterations) || 0;
+    const recommendedMin = hasWebCryptoSubtle()
+      ? WEBCRYPTO_PBKDF2_ITERATIONS
+      : NOBLE_PBKDF2_ITERATIONS;
+
+    return {
+      version,
+      kdf: parsed?.kdf || 'PBKDF2-SHA256',
+      alg: parsed?.alg || 'AES-256-GCM',
+      iterations,
+      isLegacyIterations: version < VAULT_VERSION || iterations < recommendedMin,
+      cryptoBackend: getCryptoBackendLabel(),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function removeEncryptedVault() {

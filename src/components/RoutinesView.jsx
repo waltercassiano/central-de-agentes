@@ -52,6 +52,7 @@ export default function RoutinesView({
   const [filterStatus, setFilterStatus] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [mobileShowDetail, setMobileShowDetail] = useState(false);
 
   useEffect(() => {
     const timer = setInterval(() => setNowTick(Date.now()), 15000);
@@ -111,27 +112,36 @@ export default function RoutinesView({
   const selectedStatus = selectedRoutine ? resolveRoutineStatus(selectedRoutine, nowTick) : null;
   const selectedBadge = selectedStatus ? ROUTINE_STATUS_BADGES[selectedStatus] : null;
 
+  useEffect(() => {
+    if (!selectedRoutine) {
+      setMobileShowDetail(false);
+    }
+  }, [selectedRoutine]);
+
   return (
-    <div className="flex-1 flex flex-col bg-[#05080e] overflow-hidden">
+    <div className="flex-1 flex flex-col bg-surface-sunken overflow-hidden">
       {/* TOOLBAR SUPERIOR */}
-      <div className="px-4 py-3 bg-[#090d16] border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2.5 flex-wrap">
+      <div className="px-3 sm:px-4 py-2.5 sm:py-3 bg-surface-panel border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
             onClick={onOpenCreateRoutine}
-            className="bg-cyan-600 hover:bg-cyan-500 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-lg shadow-cyan-900/20 transition-all flex items-center gap-1.5"
+            className="bg-cyan-600 hover:bg-cyan-500 text-white px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-lg shadow-cyan-900/20 transition-all flex items-center gap-1.5"
           >
             <span>+ Nova Rotina</span>
           </button>
 
-          <span className="px-2.5 py-1 rounded-lg border border-emerald-700/50 bg-emerald-950/30 text-[11px] font-mono text-emerald-300 flex items-center gap-1.5">
+          <span className="px-2 sm:px-2.5 py-1 rounded-lg border border-emerald-700/50 bg-emerald-950/30 text-[0.6875rem] sm:text-[0.725rem] font-mono text-emerald-300 flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            ⏰ Web Worker Ativo (15s) • {activeCount} {activeCount === 1 ? 'ativa' : 'ativas'}
+            <span className="hidden sm:inline">⏰ Web Worker Ativo (15s) •</span>
+            <span>
+              {activeCount} {activeCount === 1 ? 'ativa' : 'ativas'}
+            </span>
           </span>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex gap-1 bg-[#05080e] p-1 rounded-lg border border-slate-800">
+        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+          <div className="flex gap-1 bg-surface-sunken p-1 rounded-lg border border-slate-800 overflow-x-auto max-w-full custom-scrollbar">
             {[
               { id: 'all', label: 'Todas' },
               { id: 'active', label: 'Ativas' },
@@ -142,7 +152,7 @@ export default function RoutinesView({
                 key={f.id}
                 type="button"
                 onClick={() => setFilterStatus(f.id)}
-                className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-all ${
+                className={`px-2.5 py-1 rounded text-[0.725rem] font-semibold shrink-0 transition-all ${
                   filterStatus === f.id
                     ? 'bg-cyan-600 text-white'
                     : 'text-slate-400 hover:text-slate-200'
@@ -158,22 +168,26 @@ export default function RoutinesView({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="🔍 Buscar rotina..."
-            className="w-40 bg-[#05080e] border border-slate-800 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
+            className="w-full sm:w-40 bg-surface-sunken border border-slate-800 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
           />
         </div>
       </div>
 
       {/* CONTEÚDO EM 2 COLUNAS */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex overflow-hidden min-h-0">
         {/* COLUNA ESQUERDA: LISTA DE ROTINAS */}
-        <div className="w-full md:w-[420px] border-r border-slate-800/80 bg-[#070b12] p-3 overflow-y-auto space-y-2.5 custom-scrollbar shrink-0">
+        <div
+          className={`${
+            mobileShowDetail && selectedRoutine ? 'hidden md:block' : 'block'
+          } w-full md:w-[320px] lg:w-[370px] xl:w-[420px] md:border-r border-slate-800/80 bg-surface-canvas p-3 overflow-y-auto space-y-2.5 custom-scrollbar shrink-0`}
+        >
           {filteredRoutines.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-500">
               <div className="w-10 h-10 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center mb-2 text-lg">
                 ⏰
               </div>
               <p className="text-xs font-semibold text-slate-300">Nenhuma rotina encontrada.</p>
-              <p className="text-[11px] mt-1">
+              <p className="text-[0.725rem] mt-1">
                 Crie uma rotina para gerar tarefas periódicas automaticamente no Kanban durante o período desejado.
               </p>
             </div>
@@ -187,15 +201,18 @@ export default function RoutinesView({
               return (
                 <div
                   key={routine.id}
-                  onClick={() => onSelectRoutine?.(routine.id)}
+                  onClick={() => {
+                    onSelectRoutine?.(routine.id);
+                    setMobileShowDetail(true);
+                  }}
                   className={`p-3 rounded-xl border cursor-pointer transition-all space-y-2 ${
                     isSelected
-                      ? 'bg-[#0d1526] border-cyan-500/70 shadow-lg shadow-cyan-950/30'
-                      : 'bg-[#0b101b] border-slate-800/80 hover:border-slate-700'
+                      ? 'bg-surface-elevated border-cyan-500/70 shadow-lg shadow-cyan-950/30'
+                      : 'bg-surface-panel border-slate-800/80 hover:border-slate-700'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${badge.className}`}>
+                    <span className={`px-2 py-0.5 rounded border text-[0.6875rem] font-semibold ${badge.className}`}>
                       {badge.label}
                     </span>
                     <div className="flex items-center gap-1.5">
@@ -205,7 +222,7 @@ export default function RoutinesView({
                           e.stopPropagation();
                           onToggleRoutine?.(routine.id);
                         }}
-                        className="px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700 border border-slate-700/70 text-[10px] text-slate-300"
+                        className="px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700 border border-slate-700/70 text-[0.6875rem] text-slate-300"
                         title={routine.enabled ? 'Pausar rotina' : 'Ativar rotina'}
                       >
                         {routine.enabled ? '⏸️ Pausar' : '▶️ Ativar'}
@@ -216,7 +233,7 @@ export default function RoutinesView({
                           e.stopPropagation();
                           onRunRoutineNow?.(routine);
                         }}
-                        className="px-2 py-0.5 rounded bg-emerald-700/80 hover:bg-emerald-600 text-[10px] font-bold text-white"
+                        className="px-2 py-0.5 rounded bg-emerald-700/80 hover:bg-emerald-600 text-[0.6875rem] font-bold text-white"
                         title="Gerar tarefa agora manualmente"
                       >
                         ▶ Rodar
@@ -228,7 +245,7 @@ export default function RoutinesView({
                     {routine.title}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[0.6875rem] text-slate-400">
                     <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-cyan-300 font-mono">
                       {formatRoutineScheduleSummary(routine)}
                     </span>
@@ -243,13 +260,13 @@ export default function RoutinesView({
                   </div>
 
                   {(routine.startDate || routine.endDate) && (
-                    <div className="text-[10px] text-amber-300/90 font-mono">
+                    <div className="text-[0.6875rem] text-amber-300/90 font-mono">
                       📅 {routine.startDate ? formatShortDateTime(routine.startDate) : 'Agora'} →{' '}
                       {routine.endDate ? formatShortDateTime(routine.endDate) : 'Sem fim'}
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between text-[10px] text-slate-500 pt-1 border-t border-slate-800/60">
+                  <div className="flex items-center justify-between text-[0.6875rem] text-slate-500 pt-1 border-t border-slate-800/60">
                     <span>
                       Última: {routine.lastRunAt ? formatShortDateTime(routine.lastRunAt) : 'nunca'}
                     </span>
@@ -268,7 +285,18 @@ export default function RoutinesView({
         </div>
 
         {/* COLUNA DIREITA: DETALHE DA ROTINA + HISTÓRICO DE CARDS NO KANBAN */}
-        <div className="flex-1 p-4 overflow-y-auto custom-scrollbar space-y-4">
+        <div
+          className={`${
+            mobileShowDetail && selectedRoutine ? 'block' : 'hidden md:block'
+          } flex-1 min-w-0 p-3 sm:p-4 overflow-y-auto custom-scrollbar space-y-4`}
+        >
+          <button
+            type="button"
+            onClick={() => setMobileShowDetail(false)}
+            className="md:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-panel border border-slate-800 text-xs font-semibold text-cyan-300 hover:text-cyan-200"
+          >
+            ← Voltar para rotinas
+          </button>
           {!selectedRoutine ? (
             <div className="h-full flex flex-col items-center justify-center text-center text-slate-500 p-8">
               <p className="text-xs">
@@ -277,24 +305,24 @@ export default function RoutinesView({
             </div>
           ) : (
             <>
-              <div className="p-4 rounded-2xl bg-[#090d16] border border-slate-800 space-y-3">
+              <div className="p-4 rounded-2xl bg-surface-panel border border-slate-800 space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       {selectedBadge && (
                         <span
-                          className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${selectedBadge.className}`}
+                          className={`px-2 py-0.5 rounded border text-[0.6875rem] font-semibold ${selectedBadge.className}`}
                         >
                           {selectedBadge.label}
                         </span>
                       )}
-                      <span className="text-[11px] font-mono text-cyan-300">
+                      <span className="text-[0.725rem] font-mono text-cyan-300">
                         {formatRoutineScheduleSummary(selectedRoutine)}
                       </span>
                       {selectedRoutine.nextRunAt &&
                         selectedStatus !== 'paused' &&
                         selectedStatus !== 'completed' && (
-                          <span className="text-[10px] font-mono text-emerald-300 bg-emerald-950/40 border border-emerald-800/60 px-2 py-0.5 rounded">
+                          <span className="text-[0.6875rem] font-mono text-emerald-300 bg-emerald-950/40 border border-emerald-800/60 px-2 py-0.5 rounded">
                             Próxima: {formatShortDateTime(selectedRoutine.nextRunAt)} (
                             {formatRelativeTime(selectedRoutine.nextRunAt, nowTick)})
                           </span>
@@ -338,12 +366,12 @@ export default function RoutinesView({
                 </div>
 
                 {selectedRoutine.description && (
-                  <pre className="p-3 rounded-xl bg-[#05080e] border border-slate-800/80 text-[11px] text-slate-300 font-mono whitespace-pre-wrap leading-relaxed max-h-40 overflow-y-auto custom-scrollbar">
+                  <pre className="p-3 rounded-xl bg-surface-sunken border border-slate-800/80 text-[0.725rem] text-slate-300 font-mono whitespace-pre-wrap leading-relaxed max-h-40 overflow-y-auto custom-scrollbar">
                     {selectedRoutine.description}
                   </pre>
                 )}
 
-                <div className="flex flex-wrap gap-1.5 text-[10px]">
+                <div className="flex flex-wrap gap-1.5 text-[0.6875rem]">
                   {selectedRoutine.includeLastResult && (
                     <span className="px-2 py-0.5 rounded bg-purple-950/50 border border-purple-700/50 text-purple-200">
                       🧠 Memória da última análise
@@ -389,14 +417,14 @@ export default function RoutinesView({
                   <button
                     type="button"
                     onClick={onOpenKanban}
-                    className="text-[11px] text-amber-300 hover:text-amber-200 underline"
+                    className="text-[0.725rem] text-amber-300 hover:text-amber-200 underline"
                   >
                     📋 Ver no Kanban
                   </button>
                 </div>
 
                 {selectedTasks.length === 0 ? (
-                  <div className="p-6 rounded-xl bg-[#090d16] border border-slate-800 text-center text-xs text-slate-500">
+                  <div className="p-6 rounded-xl bg-surface-panel border border-slate-800 text-center text-xs text-slate-500">
                     Nenhuma tarefa gerada ainda por esta rotina. Clique em{' '}
                     <strong>▶ Rodar Agora</strong> para testar ou aguarde o próximo horário.
                   </div>
@@ -411,37 +439,37 @@ export default function RoutinesView({
                         <div
                           key={task.id}
                           onClick={() => onOpenTask?.(task)}
-                          className="p-3 rounded-xl bg-[#090d16] border border-slate-800/90 hover:border-cyan-500/60 cursor-pointer transition-all space-y-1.5"
+                          className="p-3 rounded-xl bg-surface-panel border border-slate-800/90 hover:border-cyan-500/60 cursor-pointer transition-all space-y-1.5"
                         >
                           <div className="flex items-center justify-between gap-2 flex-wrap">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               {task.routineRunNumber && (
-                                <span className="px-1.5 py-0.5 rounded bg-cyan-950/60 border border-cyan-700/60 text-cyan-300 font-mono text-[10px] font-bold">
+                                <span className="px-1.5 py-0.5 rounded bg-cyan-950/60 border border-cyan-700/60 text-cyan-300 font-mono text-[0.6875rem] font-bold">
                                   #{task.routineRunNumber}
                                 </span>
                               )}
                               <span
-                                className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${colBadge.className}`}
+                                className={`px-2 py-0.5 rounded border text-[0.6875rem] font-semibold ${colBadge.className}`}
                               >
                                 {colBadge.label}
                               </span>
                               {task.qaStatus === 'approved' && (
-                                <span className="px-1.5 py-0.5 rounded border text-[10px] bg-emerald-950/60 text-emerald-300 border-emerald-700/60">
+                                <span className="px-1.5 py-0.5 rounded border text-[0.6875rem] bg-emerald-950/60 text-emerald-300 border-emerald-700/60">
                                   ✓ QA
                                 </span>
                               )}
                               {task.qaStatus === 'rejected' && (
-                                <span className="px-1.5 py-0.5 rounded border text-[10px] bg-red-950/60 text-red-300 border-red-700/60">
+                                <span className="px-1.5 py-0.5 rounded border text-[0.6875rem] bg-red-950/60 text-red-300 border-red-700/60">
                                   ↩️ QA
                                 </span>
                               )}
                               {taskAssets.length > 0 && (
-                                <span className="px-1.5 py-0.5 rounded border text-[10px] bg-purple-950/60 text-purple-200 border-purple-700/60">
+                                <span className="px-1.5 py-0.5 rounded border text-[0.6875rem] bg-purple-950/60 text-purple-200 border-purple-700/60">
                                   📎 {taskAssets.length}
                                 </span>
                               )}
                             </div>
-                            <span className="text-[10px] font-mono text-slate-500">
+                            <span className="text-[0.6875rem] font-mono text-slate-500">
                               {task.completedAt ? `Concluída ${task.completedAt}` : task.createdAt}
                             </span>
                           </div>
@@ -449,12 +477,12 @@ export default function RoutinesView({
                           <div className="text-xs font-bold text-slate-100">{task.title}</div>
 
                           {task.result ? (
-                            <p className="text-[11px] text-emerald-200/85 line-clamp-3 leading-relaxed bg-emerald-950/15 border border-emerald-900/30 rounded-lg p-2">
+                            <p className="text-[0.725rem] text-emerald-200/85 line-clamp-3 leading-relaxed bg-emerald-950/15 border border-emerald-900/30 rounded-lg p-2">
                               {task.result}
                             </p>
                           ) : (
                             task.description && (
-                              <p className="text-[11px] text-slate-400 line-clamp-2 leading-relaxed">
+                              <p className="text-[0.725rem] text-slate-400 line-clamp-2 leading-relaxed">
                                 {task.description}
                               </p>
                             )

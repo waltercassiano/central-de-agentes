@@ -22,8 +22,8 @@ export default function DebateSetupModal({
   const canStart = activeSelected.length > 0;
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-      <div className="bg-[#090d16] border border-purple-500/40 rounded-2xl w-full max-w-xl p-4 shadow-2xl space-y-3.5 text-xs max-h-[90vh] overflow-y-auto custom-scrollbar">
+    <div className="fixed inset-0 bg-surface-overlay backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 z-50">
+      <div className="bg-surface-panel border border-purple-500/40 rounded-xl sm:rounded-2xl w-full max-w-xl p-3 sm:p-4 shadow-2xl space-y-3.5 text-xs max-h-[94dvh] sm:max-h-[90vh] overflow-y-auto custom-scrollbar">
         <div className="flex justify-between items-center border-b border-slate-800 pb-2">
           <h3 className="font-bold text-sm text-purple-300">💬 Configurar Debate Multiagente</h3>
           <button onClick={onClose} className="text-slate-500 hover:text-slate-300">
@@ -40,14 +40,14 @@ export default function DebateSetupModal({
             <button
               type="button"
               onClick={onSelectAllParticipants}
-              className="text-[10px] text-purple-300 hover:text-purple-200 underline"
+              className="text-[0.6875rem] text-purple-300 hover:text-purple-200 underline"
             >
               Selecionar todos
             </button>
           </div>
 
           {cleanNames.length === 0 ? (
-            <div className="p-3 rounded-xl bg-[#05080e] border border-slate-800 text-slate-500 italic">
+            <div className="p-3 rounded-xl bg-surface-sunken border border-slate-800 text-slate-500 italic">
               Nenhum agente carregado.
             </div>
           ) : (
@@ -64,7 +64,7 @@ export default function DebateSetupModal({
                     className={`p-2 rounded-xl border flex items-center gap-2 cursor-pointer transition-all ${
                       isSelected
                         ? 'bg-purple-950/30 border-purple-500/60 text-slate-100'
-                        : 'bg-[#05080e] border-slate-800/80 text-slate-500 hover:border-slate-700'
+                        : 'bg-surface-sunken border-slate-800/80 text-slate-500 hover:border-slate-700'
                     }`}
                   >
                     <input
@@ -81,7 +81,7 @@ export default function DebateSetupModal({
           )}
 
           {!canStart && (
-            <p className="text-[10px] text-red-400 mt-1">
+            <p className="text-[0.6875rem] text-red-400 mt-1">
               Selecione pelo menos 1 agente para iniciar.
             </p>
           )}
@@ -96,7 +96,7 @@ export default function DebateSetupModal({
               value={topic}
               onChange={(e) => onChangeTopic(e.target.value)}
               placeholder="Ex.: Desenhar a arquitetura de um sistema de filas resiliente para webhooks"
-              className="w-full bg-[#05080e] border border-slate-800 p-2 rounded-lg text-slate-200 placeholder-slate-600 resize-none focus:outline-none focus:border-purple-500"
+              className="w-full bg-surface-sunken border border-slate-800 p-2 rounded-lg text-slate-200 placeholder-slate-600 resize-none focus:outline-none focus:border-purple-500"
             />
           </div>
 
@@ -105,10 +105,10 @@ export default function DebateSetupModal({
             <select
               value={maxTurns}
               onChange={(e) => onChangeMaxTurns(parseInt(e.target.value, 10) || 3)}
-              className="w-full bg-[#05080e] border border-slate-800 p-2 rounded-lg text-purple-300 font-bold focus:outline-none"
+              className="w-full bg-surface-sunken border border-slate-800 p-2 rounded-lg text-purple-300 font-bold focus:outline-none"
             >
               {[3, 4, 6, 8, 10, 12].map((n) => (
-                <option key={n} value={n} className="bg-[#090d16]">
+                <option key={n} value={n} className="bg-surface-panel">
                   {n}
                 </option>
               ))}
@@ -116,7 +116,7 @@ export default function DebateSetupModal({
           </div>
         </div>
 
-        <div className="flex gap-2 pt-2 border-t border-slate-800">
+        <div className="flex flex-col-reverse sm:flex-row gap-2 pt-2 border-t border-slate-800">
           <button
             type="button"
             onClick={onClose}

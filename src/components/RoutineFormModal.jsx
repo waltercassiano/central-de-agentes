@@ -122,10 +122,10 @@ export default function RoutineFormModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50 overflow-y-auto">
+    <div className="fixed inset-0 bg-surface-overlay backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 z-50 overflow-y-auto">
       <form
         onSubmit={handleSubmit}
-        className="bg-[#090d16] border border-cyan-500/40 rounded-2xl w-full max-w-2xl p-4 shadow-2xl space-y-3.5 text-xs max-h-[92vh] overflow-y-auto custom-scrollbar"
+        className="bg-surface-panel border border-cyan-500/40 rounded-xl sm:rounded-2xl w-full max-w-2xl p-3 sm:p-4 shadow-2xl space-y-3.5 text-xs max-h-[94dvh] sm:max-h-[92vh] overflow-y-auto custom-scrollbar"
       >
         <div className="flex justify-between items-center border-b border-slate-800 pb-2">
           <h3 className="font-bold text-sm text-cyan-300">
@@ -141,7 +141,7 @@ export default function RoutineFormModal({
         </div>
 
         {errorMsg && (
-          <div className="p-2.5 rounded-lg bg-red-950/50 border border-red-700/60 text-red-200 text-[11px]">
+          <div className="p-2.5 rounded-lg bg-red-950/50 border border-red-700/60 text-red-200 text-[0.725rem]">
             ⚠️ {errorMsg}
           </div>
         )}
@@ -155,11 +155,11 @@ export default function RoutineFormModal({
               value={draft.title}
               onChange={(e) => setDraft({ ...draft, title: e.target.value })}
               placeholder="Ex.: Radar de Mercado IA • Análise Diária"
-              className="w-full bg-[#05080e] border border-slate-800 p-2 rounded-lg text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500"
+              className="w-full bg-surface-sunken border border-slate-800 p-2 rounded-lg text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500"
             />
           </div>
 
-          <label className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#05080e] border border-slate-800 cursor-pointer">
+          <label className="flex items-center justify-between gap-2 p-2 rounded-lg bg-surface-sunken border border-slate-800 cursor-pointer">
             <span className="font-semibold text-slate-200">Rotina Ativa</span>
             <input
               type="checkbox"
@@ -182,7 +182,7 @@ export default function RoutineFormModal({
                   key={tok}
                   type="button"
                   onClick={() => insertToken(tok)}
-                  className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-mono text-cyan-300"
+                  className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[0.6875rem] font-mono text-cyan-300"
                   title={`Inserir variável ${tok}`}
                 >
                   +{tok}
@@ -195,7 +195,7 @@ export default function RoutineFormModal({
             value={draft.description}
             onChange={(e) => setDraft({ ...draft, description: e.target.value })}
             placeholder="Ex.: Pesquise os principais acontecimentos de hoje ({{DATA}} às {{HORA}} - execução {{RUN}}) sobre [tema] e entregue um resumo executivo com os pontos de atenção."
-            className="w-full bg-[#05080e] border border-slate-800 p-2.5 rounded-lg text-slate-200 placeholder-slate-600 font-mono text-[11px] resize-y focus:outline-none focus:border-cyan-500 custom-scrollbar"
+            className="w-full bg-surface-sunken border border-slate-800 p-2.5 rounded-lg text-slate-200 placeholder-slate-600 font-mono text-[0.725rem] resize-y focus:outline-none focus:border-cyan-500 custom-scrollbar"
           />
         </div>
 
@@ -206,7 +206,7 @@ export default function RoutineFormModal({
             <select
               value={draft.assignee || ''}
               onChange={(e) => setDraft({ ...draft, assignee: e.target.value })}
-              className="w-full bg-[#05080e] border border-slate-800 p-2 rounded-lg text-purple-300 focus:outline-none"
+              className="w-full bg-surface-sunken border border-slate-800 p-2 rounded-lg text-purple-300 focus:outline-none"
             >
               <option value="">Fila Geral / Orquestrador</option>
               {agents.map((a) => {
@@ -225,7 +225,7 @@ export default function RoutineFormModal({
             <select
               value={draft.priority || 'normal'}
               onChange={(e) => setDraft({ ...draft, priority: e.target.value })}
-              className="w-full bg-[#05080e] border border-slate-800 p-2 rounded-lg text-amber-300 focus:outline-none"
+              className="w-full bg-surface-sunken border border-slate-800 p-2 rounded-lg text-amber-300 focus:outline-none"
             >
               <option value="high">🔴 Alta</option>
               <option value="normal">🟡 Normal</option>
@@ -235,10 +235,10 @@ export default function RoutineFormModal({
         </div>
 
         {/* FREQUÊNCIA (SCHEDULE) */}
-        <div className="p-3 rounded-xl bg-[#05080e] border border-slate-800 space-y-2.5">
+        <div className="p-3 rounded-xl bg-surface-sunken border border-slate-800 space-y-2.5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="font-bold text-cyan-300">⏰ Frequência (Schedule)</span>
-            <div className="flex gap-1 bg-[#090d16] p-1 rounded-lg border border-slate-800">
+            <div className="flex gap-1 bg-surface-panel p-1 rounded-lg border border-slate-800">
               {[
                 { id: 'interval', label: 'Intervalo' },
                 { id: 'daily', label: 'Diário' },
@@ -248,7 +248,7 @@ export default function RoutineFormModal({
                   key={opt.id}
                   type="button"
                   onClick={() => setDraft({ ...draft, scheduleType: opt.id })}
-                  className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-all ${
+                  className={`px-2.5 py-1 rounded text-[0.725rem] font-semibold transition-all ${
                     draft.scheduleType === opt.id
                       ? 'bg-cyan-600 text-white'
                       : 'text-slate-400 hover:text-slate-200'
@@ -275,12 +275,12 @@ export default function RoutineFormModal({
                       intervalValue: Math.max(1, parseInt(e.target.value, 10) || 1),
                     })
                   }
-                  className="w-20 bg-[#090d16] border border-slate-700 p-1.5 rounded-lg text-emerald-300 font-bold focus:outline-none"
+                  className="w-20 bg-surface-panel border border-slate-700 p-1.5 rounded-lg text-emerald-300 font-bold focus:outline-none"
                 />
                 <select
                   value={draft.intervalUnit}
                   onChange={(e) => setDraft({ ...draft, intervalUnit: e.target.value })}
-                  className="bg-[#090d16] border border-slate-700 p-1.5 rounded-lg text-slate-200 focus:outline-none"
+                  className="bg-surface-panel border border-slate-700 p-1.5 rounded-lg text-slate-200 focus:outline-none"
                 >
                   <option value="minutes">minuto(s)</option>
                   <option value="hours">hora(s)</option>
@@ -305,14 +305,14 @@ export default function RoutineFormModal({
                       type="time"
                       value={draft.windowStart || '08:00'}
                       onChange={(e) => setDraft({ ...draft, windowStart: e.target.value })}
-                      className="bg-[#090d16] border border-slate-700 px-2 py-1 rounded text-cyan-300"
+                      className="bg-surface-panel border border-slate-700 px-2 py-1 rounded text-cyan-300"
                     />
                     <span className="text-slate-500">até</span>
                     <input
                       type="time"
                       value={draft.windowEnd || '18:00'}
                       onChange={(e) => setDraft({ ...draft, windowEnd: e.target.value })}
-                      className="bg-[#090d16] border border-slate-700 px-2 py-1 rounded text-cyan-300"
+                      className="bg-surface-panel border border-slate-700 px-2 py-1 rounded text-cyan-300"
                     />
                   </div>
                 )}
@@ -327,7 +327,7 @@ export default function RoutineFormModal({
                 type="time"
                 value={draft.timeOfDay || '08:00'}
                 onChange={(e) => setDraft({ ...draft, timeOfDay: e.target.value })}
-                className="bg-[#090d16] border border-slate-700 px-2.5 py-1.5 rounded-lg text-cyan-300 font-bold"
+                className="bg-surface-panel border border-slate-700 px-2.5 py-1.5 rounded-lg text-cyan-300 font-bold"
               />
             </div>
           )}
@@ -342,10 +342,10 @@ export default function RoutineFormModal({
                       key={day.id}
                       type="button"
                       onClick={() => toggleWeekDay(day.id)}
-                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all ${
+                      className={`px-2.5 py-1 rounded-lg border text-[0.725rem] font-bold transition-all ${
                         selected
                           ? 'bg-cyan-600 border-cyan-400 text-white'
-                          : 'bg-[#090d16] border-slate-800 text-slate-400 hover:text-slate-200'
+                          : 'bg-surface-panel border-slate-800 text-slate-400 hover:text-slate-200'
                       }`}
                     >
                       {day.label}
@@ -359,7 +359,7 @@ export default function RoutineFormModal({
                   type="time"
                   value={draft.timeOfDay || '08:00'}
                   onChange={(e) => setDraft({ ...draft, timeOfDay: e.target.value })}
-                  className="bg-[#090d16] border border-slate-700 px-2.5 py-1.5 rounded-lg text-cyan-300 font-bold"
+                  className="bg-surface-panel border border-slate-700 px-2.5 py-1.5 rounded-lg text-cyan-300 font-bold"
                 />
               </div>
             </div>
@@ -367,48 +367,48 @@ export default function RoutineFormModal({
         </div>
 
         {/* PERÍODO DE VIGÊNCIA */}
-        <div className="p-3 rounded-xl bg-[#05080e] border border-amber-800/40 space-y-2">
+        <div className="p-3 rounded-xl bg-surface-sunken border border-amber-800/40 space-y-2">
           <div className="font-bold text-amber-300">
             📅 Período de Vigência (opcional — para agendamentos por prazo determinado)
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
-              <label className="block text-[10px] text-slate-400 mb-1">Início em:</label>
+              <label className="block text-[0.6875rem] text-slate-400 mb-1">Início em:</label>
               <input
                 type="datetime-local"
                 value={draft.startDate || ''}
                 onChange={(e) => setDraft({ ...draft, startDate: e.target.value })}
-                className="w-full bg-[#090d16] border border-slate-700 p-1.5 rounded-lg text-slate-200 text-[11px]"
+                className="w-full bg-surface-panel border border-slate-700 p-1.5 rounded-lg text-slate-200 text-[0.725rem]"
               />
             </div>
             <div>
-              <label className="block text-[10px] text-slate-400 mb-1">Terminar em:</label>
+              <label className="block text-[0.6875rem] text-slate-400 mb-1">Terminar em:</label>
               <input
                 type="datetime-local"
                 value={draft.endDate || ''}
                 onChange={(e) => setDraft({ ...draft, endDate: e.target.value })}
-                className="w-full bg-[#090d16] border border-slate-700 p-1.5 rounded-lg text-slate-200 text-[11px]"
+                className="w-full bg-surface-panel border border-slate-700 p-1.5 rounded-lg text-slate-200 text-[0.725rem]"
               />
             </div>
             <div>
-              <label className="block text-[10px] text-slate-400 mb-1">Máx. execuções:</label>
+              <label className="block text-[0.6875rem] text-slate-400 mb-1">Máx. execuções:</label>
               <input
                 type="number"
                 min="1"
                 placeholder="Ilimitado"
                 value={draft.maxRuns || ''}
                 onChange={(e) => setDraft({ ...draft, maxRuns: e.target.value })}
-                className="w-full bg-[#090d16] border border-slate-700 p-1.5 rounded-lg text-amber-300 text-[11px]"
+                className="w-full bg-surface-panel border border-slate-700 p-1.5 rounded-lg text-amber-300 text-[0.725rem]"
               />
             </div>
           </div>
-          <p className="text-[10px] text-slate-500">
+          <p className="text-[0.6875rem] text-slate-500">
             Ao atingir a data final ou o número máximo de execuções, a rotina é encerrada automaticamente preservando todo o histórico.
           </p>
         </div>
 
         {/* OPÇÕES DE EXECUÇÃO */}
-        <div className="p-3 rounded-xl bg-[#05080e] border border-slate-800 space-y-2">
+        <div className="p-3 rounded-xl bg-surface-sunken border border-slate-800 space-y-2">
           <div className="font-bold text-slate-300">⚙️ Opções de Execução</div>
           <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
             <input
@@ -448,7 +448,7 @@ export default function RoutineFormModal({
           </label>
         </div>
 
-        <div className="flex gap-2 pt-2 border-t border-slate-800">
+        <div className="flex flex-col-reverse sm:flex-row gap-2 pt-2 border-t border-slate-800">
           <button
             type="button"
             onClick={onClose}

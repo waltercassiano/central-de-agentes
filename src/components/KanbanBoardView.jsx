@@ -82,6 +82,13 @@ export default function KanbanBoardView({
   const [filterOrigin, setFilterOrigin] = useState('ALL');
   const [draggedTaskId, setDraggedTaskId] = useState(null);
   const [dragOverCol, setDragOverCol] = useState(null);
+  const [showMobileTools, setShowMobileTools] = useState(false);
+  const [activeMobileColumn, setActiveMobileColumn] = useState('pending');
+
+  const activeFiltersCount =
+    (searchQuery.trim() ? 1 : 0) +
+    (filterAssignee !== 'ALL' ? 1 : 0) +
+    (filterOrigin !== 'ALL' ? 1 : 0);
 
   const fileInputRef = useRef(null);
 
@@ -253,33 +260,66 @@ export default function KanbanBoardView({
   })();
 
   return (
-    <div className="flex-1 flex flex-col bg-[#05080e] overflow-hidden">
+    <div className="flex-1 flex flex-col bg-surface-sunken overflow-hidden">
       {/* TOOLBAR SUPERIOR */}
-      <div className="px-4 py-3 bg-[#090d16] border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
-        {/* Criação em Modal Completo (Título + Descrição Markdown) */}
-        <div className="flex items-center gap-2">
+      <div className="px-3 sm:px-4 py-2.5 sm:py-3 bg-surface-panel border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 shrink-0">
+        <div className="flex items-center justify-between gap-2 w-full md:w-auto">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenCreateTask?.('pending')}
+              className="bg-amber-600 hover:bg-amber-500 text-white px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-lg shadow-amber-900/20 transition-all flex items-center gap-1.5"
+            >
+              <span>+ Nova Atividade</span>
+            </button>
+            <button
+              onClick={onToggleQueue}
+              className={`md:hidden px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                isProcessingQueue
+                  ? 'bg-red-600 hover:bg-red-500 animate-pulse text-white'
+                  : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+              }`}
+            >
+              {isProcessingQueue ? '⏹ Pausar' : '▶ Fila'}
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={() => onOpenCreateTask?.('pending')}
-            className="bg-amber-600 hover:bg-amber-500 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-lg shadow-amber-900/20 transition-all flex items-center gap-1.5"
+            onClick={() => setShowMobileTools((v) => !v)}
+            aria-expanded={showMobileTools}
+            className={`md:hidden px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1 ${
+              showMobileTools || activeFiltersCount > 0
+                ? 'bg-purple-950/60 border-purple-500/70 text-purple-200'
+                : 'bg-slate-800 border-slate-700 text-slate-300'
+            }`}
           >
-            <span>+ Nova Atividade</span>
+            <span>⚙️ Filtros</span>
+            {activeFiltersCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-purple-600 text-white text-[0.625rem] font-mono">
+                {activeFiltersCount}
+              </span>
+            )}
           </button>
         </div>
 
         {/* Filtros + Fila + QA + Notif + Exportação */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          className={`${
+            showMobileTools ? 'flex' : 'hidden'
+          } md:flex w-full md:w-auto flex-wrap items-center gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-slate-800/70`}
+        >
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="🔍 Filtrar..."
-            className="w-32 bg-[#05080e] border border-slate-800 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 focus:outline-none focus:border-purple-500"
+            className="w-full sm:w-36 md:w-32 bg-surface-sunken border border-slate-800 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 focus:outline-none focus:border-purple-500"
           />
           <select
             value={filterAssignee}
             onChange={(e) => setFilterAssignee(e.target.value)}
-            className="bg-[#05080e] border border-slate-800 px-2 py-1.5 rounded-lg text-xs text-slate-300 focus:outline-none"
+            className="bg-surface-sunken border border-slate-800 px-2 py-1.5 rounded-lg text-xs text-slate-300 focus:outline-none"
           >
             <option value="ALL">Todos</option>
             <option value="UNASSIGNED">Fila Geral</option>
@@ -296,7 +336,7 @@ export default function KanbanBoardView({
           <select
             value={filterOrigin}
             onChange={(e) => setFilterOrigin(e.target.value)}
-            className="bg-[#05080e] border border-slate-800 px-2 py-1.5 rounded-lg text-xs text-cyan-300 focus:outline-none"
+            className="bg-surface-sunken border border-slate-800 px-2 py-1.5 rounded-lg text-xs text-cyan-300 focus:outline-none"
             title="Filtrar origem das tarefas"
           >
             <option value="ALL">Todas Origens</option>
@@ -306,7 +346,7 @@ export default function KanbanBoardView({
 
           <button
             onClick={onToggleQueue}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+            className={`hidden md:inline-flex px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
               isProcessingQueue
                 ? 'bg-red-600 hover:bg-red-500 animate-pulse text-white'
                 : 'bg-emerald-600 hover:bg-emerald-500 text-white'
@@ -328,22 +368,22 @@ export default function KanbanBoardView({
           </button>
 
           <label
-            className="flex items-center gap-1 bg-[#05080e] border border-cyan-800/60 px-2 py-1 rounded-lg text-xs text-cyan-300"
+            className="flex items-center gap-1 bg-surface-sunken border border-cyan-800/60 px-2 py-1 rounded-lg text-xs text-cyan-300"
             title="Agente responsável por revisar cards na coluna Qualidade"
           >
-            <span className="font-semibold text-[11px]">🔍 QA:</span>
+            <span className="font-semibold text-[0.725rem]">🔍 QA:</span>
             <select
               value={qaAgentName}
               onChange={(e) => onChangeQaAgent?.(e.target.value)}
               className="bg-transparent text-cyan-200 text-xs focus:outline-none cursor-pointer"
             >
-              <option value="" className="bg-[#090d16]">
+              <option value="" className="bg-surface-panel">
                 Manual
               </option>
               {agents.map((a) => {
                 const clean = a.name.replace('.md', '');
                 return (
-                  <option key={clean} value={clean} className="bg-[#090d16]">
+                  <option key={clean} value={clean} className="bg-surface-panel">
                     @{clean}
                   </option>
                 );
@@ -360,7 +400,7 @@ export default function KanbanBoardView({
             {notifButtonProps.label}
           </button>
 
-          <div className="w-px h-5 bg-slate-800" />
+          <div className="hidden md:block w-px h-5 bg-slate-800" />
 
           <button
             onClick={exportTasksJSON}
@@ -405,8 +445,33 @@ export default function KanbanBoardView({
         </div>
       </div>
 
+      {/* SELETOR DE COLUNAS EM TELAS PEQUENAS */}
+      <div className="flex md:hidden gap-1.5 px-2.5 py-2 bg-surface-panel/70 border-b border-slate-800/80 overflow-x-auto custom-scrollbar shrink-0">
+        {KANBAN_COLUMNS.map((col) => {
+          const count = (tasksByColumn[col.id] || []).length;
+          const isSelected = activeMobileColumn === col.id;
+          return (
+            <button
+              key={col.id}
+              type="button"
+              onClick={() => setActiveMobileColumn(col.id)}
+              className={`px-2.5 py-1 rounded-lg border text-[0.725rem] font-semibold flex items-center gap-1.5 shrink-0 transition-all ${
+                isSelected
+                  ? `${col.headerClass} shadow-sm`
+                  : 'bg-surface-sunken border-slate-800 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>{col.title}</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[0.625rem] font-mono ${col.badgeClass}`}>
+                {count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       {/* 5 COLUNAS DO KANBAN */}
-      <div className="flex-1 p-4 flex gap-3 overflow-x-auto overflow-y-hidden custom-scrollbar">
+      <div className="flex-1 p-2.5 sm:p-4 flex gap-3 overflow-x-auto overflow-y-hidden custom-scrollbar">
         {KANBAN_COLUMNS.map((col) => {
           const colTasks = tasksByColumn[col.id] || [];
           const isDropTarget = dragOverCol === col.id;
@@ -430,7 +495,9 @@ export default function KanbanBoardView({
                   onMoveTask(droppedId, col.id);
                 }
               }}
-              className={`min-w-[260px] flex-1 flex flex-col bg-[#090d16]/90 rounded-xl border transition-all overflow-hidden ${
+              className={`${
+                activeMobileColumn === col.id ? 'flex' : 'hidden'
+              } md:flex w-full md:w-auto md:min-w-[260px] lg:min-w-[240px] xl:min-w-[260px] flex-1 flex-col bg-surface-panel/90 rounded-xl border transition-all overflow-hidden ${
                 isDropTarget ? col.dropClass : 'border-slate-800/80'
               }`}
             >
@@ -449,7 +516,7 @@ export default function KanbanBoardView({
                       +
                     </button>
                   )}
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${col.badgeClass}`}>
+                  <span className={`px-2 py-0.5 rounded-full text-[0.6875rem] font-mono font-bold ${col.badgeClass}`}>
                     {colTasks.length}
                   </span>
                 </div>
@@ -457,7 +524,7 @@ export default function KanbanBoardView({
 
               <div className="flex-1 p-2.5 overflow-y-auto space-y-2.5 custom-scrollbar">
                 {colTasks.length === 0 ? (
-                  <div className="h-24 border border-dashed border-slate-800/80 rounded-xl flex items-center justify-center text-[11px] text-slate-600 italic">
+                  <div className="h-24 border border-dashed border-slate-800/80 rounded-xl flex items-center justify-center text-[0.725rem] text-slate-600 italic">
                     Arraste cards para cá
                   </div>
                 ) : (
@@ -480,7 +547,7 @@ export default function KanbanBoardView({
                           setDragOverCol(null);
                         }}
                         onClick={() => onEditTask(task)}
-                        className={`p-3 rounded-xl border bg-[#0d1322] hover:border-amber-500/60 transition-all cursor-grab active:cursor-grabbing flex flex-col gap-2 ${
+                        className={`p-3 rounded-xl border bg-surface-elevated hover:border-amber-500/60 transition-all cursor-grab active:cursor-grabbing flex flex-col gap-2 ${
                           col.id === 'in_progress'
                             ? 'border-amber-500/80 bg-amber-950/20'
                             : col.id === 'qa'
@@ -491,22 +558,22 @@ export default function KanbanBoardView({
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1 flex-wrap">
                             <span
-                              className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${prio.className}`}
+                              className={`px-1.5 py-0.5 rounded border text-[0.625rem] font-semibold ${prio.className}`}
                             >
                               {prio.label}
                             </span>
                             {task.qaStatus === 'rejected' && col.id !== 'completed' && (
-                              <span className="px-1.5 py-0.5 rounded border text-[9px] font-semibold bg-red-950/60 text-red-300 border-red-700/60">
+                              <span className="px-1.5 py-0.5 rounded border text-[0.625rem] font-semibold bg-red-950/60 text-red-300 border-red-700/60">
                                 ↩️ QA
                               </span>
                             )}
                             {task.qaStatus === 'approved' && (
-                              <span className="px-1.5 py-0.5 rounded border text-[9px] font-semibold bg-emerald-950/60 text-emerald-300 border-emerald-700/60">
+                              <span className="px-1.5 py-0.5 rounded border text-[0.625rem] font-semibold bg-emerald-950/60 text-emerald-300 border-emerald-700/60">
                                 ✓ QA
                               </span>
                             )}
                             {Array.isArray(task.comments) && task.comments.length > 0 && (
-                              <span className="px-1.5 py-0.5 rounded border text-[9px] font-mono bg-slate-900 text-slate-300 border-slate-700/70">
+                              <span className="px-1.5 py-0.5 rounded border text-[0.625rem] font-mono bg-slate-900 text-slate-300 border-slate-700/70">
                                 💬 {task.comments.length}
                               </span>
                             )}
@@ -522,7 +589,7 @@ export default function KanbanBoardView({
                                     ? `Gerada pela rotina: ${task.routineTitle}`
                                     : 'Gerada por rotina agendada'
                                 }
-                                className="px-1.5 py-0.5 rounded border text-[9px] font-semibold bg-cyan-950/60 hover:bg-cyan-900/70 text-cyan-300 border-cyan-700/60 transition-colors"
+                                className="px-1.5 py-0.5 rounded border text-[0.625rem] font-semibold bg-cyan-950/60 hover:bg-cyan-900/70 text-cyan-300 border-cyan-700/60 transition-colors"
                               >
                                 ⏰ Rotina{task.routineRunNumber ? ` #${task.routineRunNumber}` : ''}
                               </button>
@@ -536,7 +603,7 @@ export default function KanbanBoardView({
                                       ? `Sub-atividade de: ${parent.title}`
                                       : 'Sub-atividade vinculada'
                                   }
-                                  className="px-1.5 py-0.5 rounded border text-[9px] font-semibold bg-purple-950/60 text-purple-200 border-purple-700/60"
+                                  className="px-1.5 py-0.5 rounded border text-[0.625rem] font-semibold bg-purple-950/60 text-purple-200 border-purple-700/60"
                                 >
                                   🔗 Sub-atividade
                                 </span>
@@ -551,7 +618,7 @@ export default function KanbanBoardView({
                               return (
                                 <span
                                   title="Sub-atividades vinculadas"
-                                  className={`px-1.5 py-0.5 rounded border text-[9px] font-mono font-semibold ${
+                                  className={`px-1.5 py-0.5 rounded border text-[0.625rem] font-mono font-semibold ${
                                     allDone
                                       ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
                                       : 'bg-amber-950/60 text-amber-300 border-amber-700/60'
@@ -583,19 +650,19 @@ export default function KanbanBoardView({
                         </div>
 
                         {task.description && (
-                          <p className="text-[11px] text-slate-400 line-clamp-3 leading-relaxed">
+                          <p className="text-[0.725rem] text-slate-400 line-clamp-3 leading-relaxed">
                             {task.description}
                           </p>
                         )}
 
                         {task.result && (
-                          <div className="p-2 rounded-lg bg-[#05080e] border border-emerald-900/50 text-[10px] text-emerald-300 font-mono line-clamp-2">
+                          <div className="p-2 rounded-lg bg-surface-sunken border border-emerald-900/50 text-[0.6875rem] text-emerald-300 font-mono line-clamp-2">
                             ✅ {task.result}
                           </div>
                         )}
 
                         {task.qaNotes && (
-                          <div className="p-1.5 rounded-lg bg-[#05080e] border border-cyan-900/50 text-[10px] text-cyan-200 font-mono line-clamp-2">
+                          <div className="p-1.5 rounded-lg bg-surface-sunken border border-cyan-900/50 text-[0.6875rem] text-cyan-200 font-mono line-clamp-2">
                             🔍 {task.qaNotes}
                           </div>
                         )}
@@ -603,7 +670,7 @@ export default function KanbanBoardView({
                         {Array.isArray(task.comments) && task.comments.length > 0 && (() => {
                           const lastComment = task.comments[task.comments.length - 1];
                           return (
-                            <div className="p-1.5 rounded-lg bg-[#05080e] border border-slate-800/80 text-[10px] text-slate-300 line-clamp-2 leading-snug">
+                            <div className="p-1.5 rounded-lg bg-surface-sunken border border-slate-800/80 text-[0.6875rem] text-slate-300 line-clamp-2 leading-snug">
                               <span className="font-mono text-amber-300 font-semibold">
                                 💬 {lastComment.author}:
                               </span>{' '}
@@ -613,7 +680,7 @@ export default function KanbanBoardView({
                         })()}
 
                         {taskAssets.length > 0 && (
-                          <div className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-cyan-950/40 border border-cyan-800/50 text-[10px] text-cyan-200">
+                          <div className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-cyan-950/40 border border-cyan-800/50 text-[0.6875rem] text-cyan-200">
                             <span className="font-mono truncate">
                               📎 {taskAssets.length} {taskAssets.length === 1 ? 'asset' : 'assets'}
                               {taskAssets.length === 1 ? `: ${taskAssets[0].name}` : ''}
@@ -640,7 +707,7 @@ export default function KanbanBoardView({
                           </div>
                         )}
 
-                        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 pt-1.5 border-t border-slate-800/60">
+                        <div className="flex items-center justify-between gap-2 text-[0.6875rem] text-slate-500 pt-1.5 border-t border-slate-800/60">
                           <div
                             className="flex items-center gap-1 min-w-0 flex-1"
                             onClick={(e) => e.stopPropagation()}
@@ -650,7 +717,7 @@ export default function KanbanBoardView({
                               value={task.assignee || ''}
                               onChange={(e) => onReassignTask?.(task.id, e.target.value || null)}
                               title="Atribuir ou repassar para agente/admin"
-                              className="bg-[#05080e] border border-slate-800/80 rounded px-1.5 py-0.5 text-[10px] text-amber-300 font-mono max-w-[140px] truncate focus:outline-none focus:border-amber-500 cursor-pointer"
+                              className="bg-surface-sunken border border-slate-800/80 rounded px-1.5 py-0.5 text-[0.6875rem] text-amber-300 font-mono max-w-[140px] truncate focus:outline-none focus:border-amber-500 cursor-pointer"
                             >
                               <option value="">Fila Geral</option>
                               <option value={adminName}>{adminName} (Admin)</option>
@@ -667,6 +734,25 @@ export default function KanbanBoardView({
                           <span className="font-mono shrink-0">{task.createdAt || ''}</span>
                         </div>
 
+                        <div
+                          className="md:hidden flex items-center justify-between gap-2 text-[0.6875rem] text-slate-400"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <span>Coluna:</span>
+                          <select
+                            value={col.id}
+                            onChange={(e) => onMoveTask(task.id, e.target.value)}
+                            aria-label="Mover card para coluna"
+                            className="flex-1 bg-surface-sunken border border-slate-800/80 rounded px-2 py-1 text-[0.6875rem] text-slate-200 focus:outline-none focus:border-purple-500"
+                          >
+                            {KANBAN_COLUMNS.map((targetCol) => (
+                              <option key={targetCol.id} value={targetCol.id}>
+                                {targetCol.title}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
                         <div className="flex items-center gap-1.5 pt-0.5">
                           {(col.id === 'pending' || col.id === 'waiting') && (
                             <>
@@ -676,7 +762,7 @@ export default function KanbanBoardView({
                                   onRunTask(task);
                                 }}
                                 disabled={isExecutionBusy}
-                                className="flex-1 bg-emerald-700/80 hover:bg-emerald-600 disabled:bg-slate-800 disabled:text-slate-600 text-white py-1 rounded-md text-[10px] font-bold transition-all"
+                                className="flex-1 bg-emerald-700/80 hover:bg-emerald-600 disabled:bg-slate-800 disabled:text-slate-600 text-white py-1 rounded-md text-[0.6875rem] font-bold transition-all"
                               >
                                 ▶ Executar
                               </button>
@@ -690,7 +776,7 @@ export default function KanbanBoardView({
                                     ? 'Mover para Aguardando'
                                     : 'Mover para A Fazer'
                                 }
-                                className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold"
+                                className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 text-[0.6875rem] font-semibold"
                               >
                                 {col.id === 'pending' ? '⏸️' : '📥'}
                               </button>
@@ -703,7 +789,7 @@ export default function KanbanBoardView({
                                 e.stopPropagation();
                                 onOpenChat();
                               }}
-                              className="flex-1 bg-amber-700/80 hover:bg-amber-600 text-white py-1 rounded-md text-[10px] font-bold transition-all"
+                              className="flex-1 bg-amber-700/80 hover:bg-amber-600 text-white py-1 rounded-md text-[0.6875rem] font-bold transition-all"
                             >
                               💬 Acompanhar no Chat
                             </button>
@@ -722,7 +808,7 @@ export default function KanbanBoardView({
                                     ? `Analisar entrega com @${qaAgentName}`
                                     : 'Analisar entrega com agente disponível'
                                 }
-                                className="flex-1 bg-cyan-700/80 hover:bg-cyan-600 disabled:bg-slate-800 disabled:text-slate-600 text-white py-1 rounded-md text-[10px] font-bold transition-all"
+                                className="flex-1 bg-cyan-700/80 hover:bg-cyan-600 disabled:bg-slate-800 disabled:text-slate-600 text-white py-1 rounded-md text-[0.6875rem] font-bold transition-all"
                               >
                                 🔍 Rodar QA
                               </button>
@@ -732,7 +818,7 @@ export default function KanbanBoardView({
                                   onApproveQa?.(task);
                                 }}
                                 title="Aprovar e concluir"
-                                className="px-2 py-1 rounded-md bg-emerald-700/80 hover:bg-emerald-600 text-white text-[10px] font-bold"
+                                className="px-2 py-1 rounded-md bg-emerald-700/80 hover:bg-emerald-600 text-white text-[0.6875rem] font-bold"
                               >
                                 ✅
                               </button>
@@ -742,7 +828,7 @@ export default function KanbanBoardView({
                                   onRejectQa?.(task);
                                 }}
                                 title="Devolver para A Fazer"
-                                className="px-2 py-1 rounded-md bg-amber-700/80 hover:bg-amber-600 text-white text-[10px] font-bold"
+                                className="px-2 py-1 rounded-md bg-amber-700/80 hover:bg-amber-600 text-white text-[0.6875rem] font-bold"
                               >
                                 ↩️
                               </button>
@@ -755,7 +841,7 @@ export default function KanbanBoardView({
                                 e.stopPropagation();
                                 onMoveTask(task.id, 'pending');
                               }}
-                              className="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-200 py-1 rounded-md text-[10px] font-semibold transition-all"
+                              className="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-200 py-1 rounded-md text-[0.6875rem] font-semibold transition-all"
                             >
                               ↺ Reabrir
                             </button>
