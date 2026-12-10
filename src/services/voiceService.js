@@ -172,9 +172,70 @@ export function speakAgentResponse({
 }
 
 /**
+ * Checks if Web Speech API SpeechRecognition is supported in the given window.
+ */
+export function isSpeechRecognitionSupported(
+  win = typeof window !== 'undefined' ? window : null
+) {
+  return Boolean(win && (win.SpeechRecognition || win.webkitSpeechRecognition));
+}
+
+/**
+ * Extracts finalized transcript text from a SpeechRecognitionResultEvent starting at resultIndex.
+ */
+export function extractTranscriptFromEvent(event) {
+  const results = event?.results;
+  if (!results || typeof results.length !== 'number' || results.length === 0) {
+    return '';
+  }
+
+  const startIndex = Math.max(0, Number.isInteger(event?.resultIndex) ? event.resultIndex : 0);
+  const chunks = [];
+
+  for (let i = startIndex; i < results.length; i += 1) {
+    const res = results[i];
+    if (!res || res.isFinal === false) continue;
+    const text = res[0]?.transcript;
+    if (typeof text === 'string' && text.trim()) {
+      chunks.push(text.trim());
+    }
+  }
+
+  return chunks.join(' ').trim();
+}
+
+/**
+ * Maps Web Speech API error codes and security context issues into clear PT-BR guidance.
+ */
+export function mapSpeechRecognitionError(errorCode, { isSecureContext = true } = {}) {
+  if (!isSecureContext) {
+    return 'O microfone exige contexto seguro (HTTPS ou localhost). Na rede local HTTP (ex.: http://meu-servidor.local), o navegador bloqueia a captura de voz.';
+  }
+
+  switch (errorCode) {
+    case 'unsupported':
+      return 'Seu navegador não suporta reconhecimento de voz. Utilize Chrome ou Edge.';
+    case 'not-allowed':
+    case 'service-not-allowed':
+      return 'Permissão do microfone negada. Libere o microfone nas configurações do site no navegador (cadeado na barra de endereço).';
+    case 'audio-capture':
+      return 'Nenhum microfone encontrado ou o microfone está em uso por outro aplicativo.';
+    case 'network':
+      return 'Falha de rede no serviço de reconhecimento de voz do navegador (verifique a internet ou bloqueios de privacidade do navegador).';
+    case 'no-speech':
+      return 'Nenhuma fala detectada. Toque no microfone e fale em seguida.';
+    case 'aborted':
+      return '';
+    default:
+      return `Não foi possível usar o microfone (${errorCode || 'erro desconhecido'}).`;
+  }
+}
+
+/**
  * Creates a configured SpeechRecognition instance, or returns null if unsupported.
  */
 export function createSpeechRecognition({ onStart, onEnd, onError, onResult }) {
+  if (typeof window === 'undefined') return null;
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) return null;
 
@@ -185,9 +246,11 @@ export function createSpeechRecognition({ onStart, onEnd, onError, onResult }) {
 
   recognition.onstart = onStart;
   recognition.onend = onEnd;
-  recognition.onerror = onError;
+  recognition.onerror = (event) => {
+    onError?.(event?.error || 'unknown', event);
+  };
   recognition.onresult = (event) => {
-    const transcript = event.results?.[0]?.[0]?.transcript;
+    const transcript = extractTranscriptFromEvent(event);
     if (transcript && onResult) onResult(transcript);
   };
 

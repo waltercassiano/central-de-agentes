@@ -21,6 +21,7 @@ import {
   speakAgentResponse,
   stopSpeaking,
   createSpeechRecognition,
+  mapSpeechRecognitionError,
 } from './services/voiceService';
 import KanbanBoardView from './components/KanbanBoardView';
 import ConfigModal from './components/ConfigModal';
@@ -176,10 +177,12 @@ export function App() {
   const [speakingAgent, setSpeakingAgent] = useState(null);
   const [prefetchingAgent, setPrefetchingAgent] = useState(null);
   const [isListening, setIsListening] = useState(false);
+  const [voiceFeedback, setVoiceFeedback] = useState(null);
 
   const mcpClientRef = useRef(null);
   const activeAbortControllersRef = useRef(new Set());
   const recognitionRef = useRef(null);
+  const voiceManualStopRef = useRef(false);
   const stopRequestedRef = useRef(false);
   const activeTaskIdsRef = useRef(new Set());
 
@@ -627,34 +630,87 @@ export function App() {
 
   const toggleVoiceRecognition = () => {
     if (isListening) {
-      recognitionRef.current?.stop();
+      voiceManualStopRef.current = true;
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore stop errors if recognition already ended
+      }
       recognitionRef.current = null;
       setIsListening(false);
+      setVoiceFeedback(null);
       return;
     }
 
+    setVoiceFeedback(null);
+    voiceManualStopRef.current = false;
+
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      setVoiceFeedback({
+        type: 'error',
+        message: mapSpeechRecognitionError('not-allowed', { isSecureContext: false }),
+      });
+      return;
+    }
+
+    // Release active TTS audio focus before starting microphone capture (critical on Android Chrome)
+    stopSpeaking();
+
     const recognition = createSpeechRecognition({
-      onStart: () => setIsListening(true),
+      onStart: () => {
+        setIsListening(true);
+        setVoiceFeedback(null);
+      },
       onEnd: () => {
         recognitionRef.current = null;
         setIsListening(false);
       },
-      onError: () => {
+      onError: (errorCode) => {
         recognitionRef.current = null;
         setIsListening(false);
+        if (voiceManualStopRef.current && errorCode === 'aborted') {
+          return;
+        }
+        const message = mapSpeechRecognitionError(errorCode, {
+          isSecureContext: typeof window !== 'undefined' ? window.isSecureContext !== false : true,
+        });
+        if (message) {
+          setVoiceFeedback({ type: 'error', message });
+        }
       },
       onResult: (transcript) => {
+        setVoiceFeedback(null);
         setUserInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
       },
     });
 
     if (!recognition) {
-      alert('Seu navegador não suporta reconhecimento de voz. Utilize Chrome ou Edge.');
+      setVoiceFeedback({
+        type: 'error',
+        message: mapSpeechRecognitionError('unsupported'),
+      });
       return;
     }
 
     recognitionRef.current = recognition;
-    recognition.start();
+    try {
+      recognition.start();
+    } catch (err) {
+      recognitionRef.current = null;
+      setIsListening(false);
+      const code =
+        err?.name === 'NotAllowedError'
+          ? 'not-allowed'
+          : err?.name === 'NotFoundError'
+          ? 'audio-capture'
+          : err?.name || 'start-failed';
+      setVoiceFeedback({
+        type: 'error',
+        message: mapSpeechRecognitionError(code, {
+          isSecureContext: typeof window !== 'undefined' ? window.isSecureContext !== false : true,
+        }),
+      });
+    }
   };
 
   const triggerAgentReaction = (agentName, invokerName, emoji = '⚡') => {
@@ -3932,6 +3988,33 @@ export function App() {
             <div ref={chatEndRef} />
           </div>
 
+          {(isListening || voiceFeedback) && (
+            <div
+              role={voiceFeedback?.type === 'error' ? 'alert' : 'status'}
+              className={`px-3 py-1.5 border-t text-[0.725rem] flex items-center justify-between gap-2 ${
+                isListening
+                  ? 'bg-emerald-950/60 border-emerald-700/60 text-emerald-200'
+                  : 'bg-amber-950/70 border-amber-700/60 text-amber-200'
+              }`}
+            >
+              <span className="leading-snug">
+                {isListening
+                  ? '🎙️ Ouvindo... fale agora e toque no microfone para parar.'
+                  : `⚠️ ${voiceFeedback.message}`}
+              </span>
+              {!isListening && voiceFeedback && (
+                <button
+                  type="button"
+                  onClick={() => setVoiceFeedback(null)}
+                  aria-label="Fechar aviso do microfone"
+                  className="px-1.5 py-0.5 rounded hover:bg-black/20 text-amber-300 shrink-0"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="p-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:p-3 bg-surface-panel border-t border-slate-800/80 flex flex-col md:flex-row md:items-end gap-2">
             <div className="w-full md:flex-1 relative bg-surface-elevated rounded-xl border border-slate-700/60 focus-within:border-purple-500 transition-all flex flex-col">
               <textarea
@@ -3956,19 +4039,19 @@ export function App() {
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end shrink-0">
-              {config.enableAudio && (
-                <button
-                  onClick={toggleVoiceRecognition}
-                  className={`p-2 rounded-xl border transition-all min-h-[38px] sm:min-h-[42px] ${
-                    isListening
-                      ? 'bg-red-600/20 border-red-500 text-red-400 animate-pulse'
-                      : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:text-slate-200'
-                  }`}
-                  title={isListening ? 'Parar escuta' : 'Falar por voz'}
-                >
-                  🎙️
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={toggleVoiceRecognition}
+                aria-pressed={isListening}
+                className={`p-2 rounded-xl border transition-all min-h-[38px] sm:min-h-[42px] ${
+                  isListening
+                    ? 'bg-red-600/25 border-red-500 text-red-300 animate-pulse'
+                    : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:text-slate-100 hover:border-purple-500/60'
+                }`}
+                title={isListening ? 'Parar escuta do microfone' : 'Falar por voz (ditar mensagem)'}
+              >
+                🎙️
+              </button>
 
               {(loading || Boolean(speakingAgent)) && !isAutoLooping ? (
                 <button
