@@ -60,7 +60,7 @@ export default function AppearancePopover({
         <div
           role="dialog"
           aria-label="Aparência, temas e tipografia"
-          className={`fixed inset-x-3 top-14 sm:inset-x-auto sm:top-full sm:mt-2 sm:absolute z-50 sm:w-80 bg-surface-panel border border-purple-500/40 rounded-2xl p-3.5 shadow-2xl max-h-[calc(100dvh-5rem)] sm:max-h-[82vh] overflow-y-auto custom-scrollbar ${
+          className={`fixed inset-x-3 top-12 sm:inset-x-auto sm:top-full sm:mt-2 sm:absolute z-50 sm:w-80 bg-surface-panel border border-purple-500/40 rounded-2xl p-3.5 shadow-2xl max-h-[calc(100dvh-4.5rem)] sm:max-h-[82vh] overflow-y-auto custom-scrollbar ${
             align === 'left' ? 'sm:left-0' : 'sm:right-0'
           }`}
         >

@@ -110,6 +110,7 @@ export function App() {
       getDefaultPanelVisibility(typeof window !== 'undefined' ? window.innerWidth : 1440).right
   );
   const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false);
+  const [showMobileChatControls, setShowMobileChatControls] = useState(false);
   const headerMenuRef = useRef(null);
   const [debateTopic, setDebateTopic] = useState('');
 
@@ -3221,7 +3222,7 @@ export function App() {
   }).length;
 
   return (
-    <div className="flex flex-col h-screen h-[100dvh] bg-surface-canvas text-slate-100 overflow-hidden overflow-x-hidden font-sans">
+    <div className="fixed inset-0 pt-[env(safe-area-inset-top)] flex flex-col bg-surface-canvas text-slate-100 overflow-hidden overflow-x-hidden font-sans">
       {/* 1. TOPO DA APLICAÇÃO */}
       <header className="min-h-12 py-1.5 md:py-0 md:h-12 bg-surface-panel border-b border-slate-800/80 px-2.5 sm:px-4 flex flex-wrap md:flex-nowrap items-center justify-between shrink-0 gap-2">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -3241,18 +3242,19 @@ export function App() {
         <nav className="order-3 w-full md:order-none md:w-auto flex items-center gap-1 bg-surface-sunken p-1 rounded-lg border border-slate-800/80">
           <button
             onClick={() => setActiveAdminTab('chat')}
-            className={`flex-1 md:flex-none justify-center px-2 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all flex items-center gap-1 ${
+            className={`flex-1 md:flex-none justify-center px-2 sm:px-3 py-1.5 sm:py-1 rounded-md text-xs font-semibold transition-all flex items-center gap-1 whitespace-nowrap ${
               activeAdminTab === 'chat'
                 ? 'bg-purple-600 text-white shadow'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <span>💬</span>
-            <span className="truncate">Mesa / Chat</span>
+            <span className="sm:hidden">Chat</span>
+            <span className="hidden sm:inline">Mesa / Chat</span>
           </button>
           <button
             onClick={() => setActiveAdminTab('kanban')}
-            className={`flex-1 md:flex-none justify-center px-2 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
+            className={`flex-1 md:flex-none justify-center px-2 sm:px-3 py-1.5 sm:py-1 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap ${
               activeAdminTab === 'kanban'
                 ? 'bg-amber-600 text-white shadow'
                 : 'text-slate-400 hover:text-slate-200'
@@ -3280,7 +3282,7 @@ export function App() {
           </button>
           <button
             onClick={() => setActiveAdminTab('routines')}
-            className={`flex-1 md:flex-none justify-center px-2 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
+            className={`flex-1 md:flex-none justify-center px-2 sm:px-3 py-1.5 sm:py-1 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap ${
               activeAdminTab === 'routines'
                 ? 'bg-cyan-600 text-white shadow'
                 : 'text-slate-400 hover:text-slate-200'
@@ -3674,24 +3676,69 @@ export function App() {
 
         {/* PAINEL CENTRAL: CANAL DE CHAT */}
         <main className="flex-1 flex flex-col bg-surface-sunken min-w-0 lg:border-r border-slate-800/80">
-          <div className="px-2.5 sm:px-3 py-1.5 sm:py-2 border-b border-slate-800/80 bg-surface-panel/50 flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0">
-              <button
-                onClick={toggleLeftPanel}
-                title={showLeftPanel ? 'Ocultar Skills & MCP' : 'Mostrar Skills & MCP'}
-                className="px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-[0.725rem] border border-slate-700/60 flex items-center gap-1"
-              >
-                <span>◧</span>
-                <span className="lg:hidden">Skills</span>
-              </button>
-              <span className="text-emerald-400 font-mono text-xs font-bold"># canal-dos-agentes</span>
-              <span className="hidden xl:inline text-[0.725rem] text-slate-500">
-                (window: {config.slidingWindowSize || 10} | timeout: {config.userTimeoutSeconds || 30}s)
-              </span>
+          <div className="px-2.5 sm:px-3 py-1.5 sm:py-2 border-b border-slate-800/80 bg-surface-panel/50 flex flex-col md:flex-row md:items-center md:justify-between gap-1.5 sm:gap-2">
+            <div className="flex items-center justify-between gap-2 md:contents">
+              <div className="flex items-center gap-1.5 min-w-0 md:order-1">
+                <button
+                  onClick={toggleLeftPanel}
+                  title={showLeftPanel ? 'Ocultar Skills & MCP' : 'Mostrar Skills & MCP'}
+                  className="px-2 py-1 md:py-0.5 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-[0.725rem] border border-slate-700/60 flex items-center gap-1 whitespace-nowrap"
+                >
+                  <span>◧</span>
+                  <span className="lg:hidden">Skills</span>
+                </button>
+                <span className="hidden md:inline text-emerald-400 font-mono text-xs font-bold whitespace-nowrap">
+                  # canal-dos-agentes
+                </span>
+                <span className="hidden xl:inline text-[0.725rem] text-slate-500">
+                  (window: {config.slidingWindowSize || 10} | timeout: {config.userTimeoutSeconds || 30}s)
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0 md:order-3">
+                <button
+                  type="button"
+                  onClick={() => setShowMobileChatControls((v) => !v)}
+                  aria-expanded={showMobileChatControls}
+                  title="Opções de Stream, Áudio, Turnos e Debate"
+                  className={`md:hidden px-2 py-1 rounded text-[0.725rem] border font-medium flex items-center gap-1 whitespace-nowrap transition-colors ${
+                    showMobileChatControls || config.streamMode || config.enableAudio
+                      ? 'bg-purple-950/60 border-purple-600/60 text-purple-200'
+                      : 'bg-slate-800/80 border-slate-700/60 text-slate-300'
+                  }`}
+                >
+                  <span>🎛️ Opções</span>
+                  {(config.streamMode || config.enableAudio) && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  )}
+                </button>
+                <button
+                  onClick={handleSingleStep}
+                  disabled={loading || Boolean(speakingAgent) || isAutoLooping}
+                  className="bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 text-white px-2.5 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all whitespace-nowrap"
+                >
+                  ▶ Passo
+                </button>
+                <button
+                  onClick={toggleRightPanel}
+                  title={showRightPanel ? 'Ocultar Agente Selecionado' : 'Mostrar Agente Selecionado'}
+                  className="px-2 py-1 md:py-0.5 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-[0.725rem] border border-slate-700/60 flex items-center gap-1 whitespace-nowrap"
+                >
+                  <span className="lg:hidden">Agente</span>
+                  <span>◨</span>
+                </button>
+              </div>
+            </div>
+
+            <div
+              className={`${
+                showMobileChatControls ? 'flex' : 'hidden'
+              } md:flex items-center gap-1.5 sm:gap-2 flex-wrap pt-1.5 md:pt-0 border-t md:border-t-0 border-slate-800/60 md:order-2 md:flex-1`}
+            >
               <button
                 onClick={() => updateQuickConfig({ streamMode: !config.streamMode })}
                 title="Alternar Modo Streaming"
-                className={`text-[0.6875rem] px-2 py-0.5 rounded border font-medium transition-all ${
+                className={`text-[0.6875rem] px-2 py-0.5 rounded border font-medium transition-all whitespace-nowrap ${
                   config.streamMode
                     ? 'bg-purple-950/60 text-purple-300 border-purple-700/70'
                     : 'bg-slate-900/80 text-slate-500 border-slate-800 hover:text-slate-300'
@@ -3702,7 +3749,7 @@ export function App() {
               <button
                 onClick={() => updateQuickConfig({ enableAudio: !config.enableAudio })}
                 title="Alternar Síntese de Voz (TTS)"
-                className={`text-[0.6875rem] px-2 py-0.5 rounded border font-medium transition-all ${
+                className={`text-[0.6875rem] px-2 py-0.5 rounded border font-medium transition-all whitespace-nowrap ${
                   config.enableAudio
                     ? 'bg-blue-950/60 text-blue-300 border-blue-700/70'
                     : 'bg-slate-900/80 text-slate-500 border-slate-800 hover:text-slate-300'
@@ -3710,7 +3757,7 @@ export function App() {
               >
                 🔊 Áudio {config.enableAudio ? 'On' : 'Off'}
               </button>
-              <label className="flex items-center gap-1 text-[0.6875rem] text-slate-400 bg-slate-900/80 border border-slate-800 px-2 py-0.5 rounded">
+              <label className="flex items-center gap-1 text-[0.6875rem] text-slate-400 bg-slate-900/80 border border-slate-800 px-2 py-0.5 rounded whitespace-nowrap">
                 <span>Turnos:</span>
                 <select
                   value={config.maxDebateTurns || 3}
@@ -3733,44 +3780,31 @@ export function App() {
                 }}
                 disabled={isAutoLooping}
                 title="Escolher participantes, tema e turnos do debate"
-                className="text-[0.6875rem] px-2 py-0.5 rounded border font-medium transition-all disabled:opacity-50 bg-purple-950/50 text-purple-300 border-purple-700/60 hover:bg-purple-900/50"
+                className="text-[0.6875rem] px-2 py-0.5 rounded border font-medium transition-all disabled:opacity-50 bg-purple-950/50 text-purple-300 border-purple-700/60 hover:bg-purple-900/50 whitespace-nowrap"
               >
                 💬 Debate ({debateParticipants.length || agents.length})
               </button>
-              {debateStage > 0 && (
-                <span className="text-[0.6875rem] bg-purple-900/50 text-purple-200 border border-purple-600 px-2 py-0.5 rounded animate-pulse">
-                  💬 Debate {debateStage}/{config.maxDebateTurns || 3}
-                </span>
-              )}
-              {prefetchingAgent && (
-                <span className="text-[0.6875rem] bg-cyan-950/60 text-cyan-300 border border-cyan-700/60 px-2 py-0.5 rounded animate-pulse">
-                  ⚡ Preparando @{prefetchingAgent}...
-                </span>
-              )}
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <button
-                onClick={handleSingleStep}
-                disabled={loading || Boolean(speakingAgent) || isAutoLooping}
-                className="bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 text-white px-2.5 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all"
-              >
-                ▶ Passo
-              </button>
-              <button
-                onClick={toggleRightPanel}
-                title={showRightPanel ? 'Ocultar Agente Selecionado' : 'Mostrar Agente Selecionado'}
-                className="px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-[0.725rem] border border-slate-700/60 flex items-center gap-1"
-              >
-                <span className="lg:hidden">Agente</span>
-                <span>◨</span>
-              </button>
-            </div>
+            {(debateStage > 0 || prefetchingAgent) && (
+              <div className="flex items-center gap-1.5 flex-wrap md:order-4">
+                {debateStage > 0 && (
+                  <span className="text-[0.6875rem] bg-purple-900/50 text-purple-200 border border-purple-600 px-2 py-0.5 rounded animate-pulse whitespace-nowrap">
+                    💬 Debate {debateStage}/{config.maxDebateTurns || 3}
+                  </span>
+                )}
+                {prefetchingAgent && (
+                  <span className="text-[0.6875rem] bg-cyan-950/60 text-cyan-300 border border-cyan-700/60 px-2 py-0.5 rounded animate-pulse whitespace-nowrap">
+                    ⚡ Preparando @{prefetchingAgent}...
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {/* BARRA COMPACTA DE STATUS DOS AGENTES */}
           {agents.length > 0 && (
-            <div className="px-3 py-1.5 border-b border-slate-800/60 bg-surface-canvas flex items-center gap-1.5 overflow-x-auto custom-scrollbar shrink-0">
+            <div className="px-2.5 sm:px-3 py-1.5 border-b border-slate-800/60 bg-surface-canvas flex items-center gap-1.5 overflow-x-auto no-scrollbar md:custom-scrollbar shrink-0">
               <span className="text-[0.6875rem] text-slate-500 font-mono mr-1 shrink-0">Mesa:</span>
               {agents.map((a) => {
                 const clean = a.name.replace('.md', '');
@@ -3898,16 +3932,16 @@ export function App() {
             <div ref={chatEndRef} />
           </div>
 
-          <div className="p-2 sm:p-3 bg-surface-panel border-t border-slate-800/80 flex flex-col md:flex-row md:items-end gap-2">
+          <div className="p-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:p-3 bg-surface-panel border-t border-slate-800/80 flex flex-col md:flex-row md:items-end gap-2">
             <div className="w-full md:flex-1 relative bg-surface-elevated rounded-xl border border-slate-700/60 focus-within:border-purple-500 transition-all flex flex-col">
               <textarea
                 value={userInput}
                 onChange={(e) => setUserInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Digite sua mensagem em Markdown, tema do debate ou use @agente... (Shift+Enter para nova linha)"
-                rows={Math.min(Math.max(userInput.split('\n').length, 1), 6)}
+                placeholder="Digite sua mensagem ou @agente..."
+                rows={Math.min(Math.max(userInput.split('\n').length, 1), 5)}
                 disabled={loading}
-                className="w-full bg-transparent px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none resize-none leading-relaxed font-mono custom-scrollbar"
+                className="w-full bg-transparent px-3 py-2 text-sm sm:text-xs text-slate-200 placeholder-slate-500 focus:outline-none resize-none leading-relaxed font-mono min-h-[40px] custom-scrollbar"
               />
 
               <div className="hidden sm:flex px-3 pb-1 justify-between items-center text-[0.6875rem] text-slate-500 select-none border-t border-slate-800/40 pt-1">
@@ -3925,7 +3959,7 @@ export function App() {
               {config.enableAudio && (
                 <button
                   onClick={toggleVoiceRecognition}
-                  className={`p-2.5 rounded-xl border transition-all ${
+                  className={`p-2 rounded-xl border transition-all min-h-[38px] sm:min-h-[42px] ${
                     isListening
                       ? 'bg-red-600/20 border-red-500 text-red-400 animate-pulse'
                       : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:text-slate-200'
@@ -3939,7 +3973,7 @@ export function App() {
               {(loading || Boolean(speakingAgent)) && !isAutoLooping ? (
                 <button
                   onClick={stopAllExecutions}
-                  className="flex-1 sm:flex-none bg-red-600 hover:bg-red-500 text-white font-semibold px-3 sm:px-4 py-2 rounded-xl text-xs transition-all shadow-lg shadow-red-900/20 flex items-center justify-center gap-1.5 h-[40px] sm:h-[42px]"
+                  className="flex-1 sm:flex-none bg-red-600 hover:bg-red-500 text-white font-semibold px-3 sm:px-4 py-2 rounded-xl text-xs transition-all shadow-lg shadow-red-900/20 flex items-center justify-center gap-1.5 min-h-[38px] sm:min-h-[42px] whitespace-nowrap"
                 >
                   <span>⏹️ Parar</span>
                 </button>
@@ -3947,7 +3981,7 @@ export function App() {
                 <button
                   onClick={handleSendMessage}
                   disabled={loading || Boolean(speakingAgent) || !userInput.trim()}
-                  className="flex-1 sm:flex-none bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-semibold px-3 sm:px-4 py-2 rounded-xl text-xs transition-all shadow-lg shadow-blue-900/20 flex items-center justify-center gap-1.5 h-[40px] sm:h-[42px]"
+                  className="flex-1 sm:flex-none bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-semibold px-3 sm:px-4 py-2 rounded-xl text-xs transition-all shadow-lg shadow-blue-900/20 flex items-center justify-center gap-1.5 min-h-[38px] sm:min-h-[42px] whitespace-nowrap"
                 >
                   <span>Enviar</span>
                 </button>
@@ -3956,7 +3990,7 @@ export function App() {
               {isAutoLooping ? (
                 <button
                   onClick={stopAllExecutions}
-                  className="flex-1 sm:flex-none bg-red-600 hover:bg-red-500 text-white font-semibold px-3 sm:px-4 py-2 rounded-xl text-xs transition-all shadow-lg shadow-red-900/20 flex items-center justify-center gap-1.5 h-[40px] sm:h-[42px]"
+                  className="flex-1 sm:flex-none bg-red-600 hover:bg-red-500 text-white font-semibold px-3 sm:px-4 py-2 rounded-xl text-xs transition-all shadow-lg shadow-red-900/20 flex items-center justify-center gap-1.5 min-h-[38px] sm:min-h-[42px] whitespace-nowrap"
                 >
                   <span>⏹️ Parar Debate</span>
                 </button>
@@ -3971,9 +4005,10 @@ export function App() {
                     }
                     disabled={loading || Boolean(speakingAgent)}
                     title="Debate aberto entre todos os agentes no chat até chegar a uma decisão/conclusão"
-                    className="flex-1 sm:flex-none bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-semibold px-3 py-2 rounded-xl text-xs transition-all shadow-lg shadow-purple-900/20 flex items-center justify-center gap-1.5 h-[40px] sm:h-[42px]"
+                    className="flex-1 sm:flex-none bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-semibold px-2.5 sm:px-3 py-2 rounded-xl text-xs transition-all shadow-lg shadow-purple-900/20 flex items-center justify-center gap-1 whitespace-nowrap min-h-[38px] sm:min-h-[42px]"
                   >
-                    <span>⚡ Debate Aberto</span>
+                    <span className="sm:hidden">⚡ Debate</span>
+                    <span className="hidden sm:inline">⚡ Debate Aberto</span>
                   </button>
                   <button
                     onClick={() => {
@@ -3984,9 +4019,10 @@ export function App() {
                     }}
                     disabled={loading || Boolean(speakingAgent)}
                     title="Selecionar participantes, tema e iniciar debate"
-                    className="flex-1 sm:flex-none bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-semibold px-3 py-2 rounded-xl text-xs transition-all shadow-lg shadow-cyan-900/20 flex items-center justify-center gap-1.5 h-[40px] sm:h-[42px]"
+                    className="flex-1 sm:flex-none bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-semibold px-2.5 sm:px-3 py-2 rounded-xl text-xs transition-all shadow-lg shadow-cyan-900/20 flex items-center justify-center gap-1 whitespace-nowrap min-h-[38px] sm:min-h-[42px]"
                   >
-                    <span>💬 Configurar Debate</span>
+                    <span className="sm:hidden">💬 Config.</span>
+                    <span className="hidden sm:inline">💬 Configurar Debate</span>
                   </button>
                 </>
               )}

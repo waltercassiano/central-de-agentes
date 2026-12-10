@@ -446,7 +446,7 @@ export default function KanbanBoardView({
       </div>
 
       {/* SELETOR DE COLUNAS EM TELAS PEQUENAS */}
-      <div className="flex md:hidden gap-1.5 px-2.5 py-2 bg-surface-panel/70 border-b border-slate-800/80 overflow-x-auto custom-scrollbar shrink-0">
+      <div className="flex md:hidden gap-1.5 px-2.5 py-2 bg-surface-panel/70 border-b border-slate-800/80 overflow-x-auto no-scrollbar md:custom-scrollbar shrink-0">
         {KANBAN_COLUMNS.map((col) => {
           const count = (tasksByColumn[col.id] || []).length;
           const isSelected = activeMobileColumn === col.id;
@@ -455,7 +455,7 @@ export default function KanbanBoardView({
               key={col.id}
               type="button"
               onClick={() => setActiveMobileColumn(col.id)}
-              className={`px-2.5 py-1 rounded-lg border text-[0.725rem] font-semibold flex items-center gap-1.5 shrink-0 transition-all ${
+              className={`px-2.5 py-1 rounded-lg border text-[0.725rem] font-semibold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-all ${
                 isSelected
                   ? `${col.headerClass} shadow-sm`
                   : 'bg-surface-sunken border-slate-800 text-slate-400 hover:text-slate-200'

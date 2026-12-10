@@ -141,7 +141,7 @@ export default function RoutinesView({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
-          <div className="flex gap-1 bg-surface-sunken p-1 rounded-lg border border-slate-800 overflow-x-auto max-w-full custom-scrollbar">
+          <div className="flex gap-1 bg-surface-sunken p-1 rounded-lg border border-slate-800 overflow-x-auto max-w-full no-scrollbar md:custom-scrollbar">
             {[
               { id: 'all', label: 'Todas' },
               { id: 'active', label: 'Ativas' },

@@ -455,6 +455,8 @@ html, body, #root {
   height: 100%;
   margin: 0;
   padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
   background-color: var(--surface-canvas);
   color: var(--color-slate-100);
   font-family: var(--app-font-sans);
@@ -482,6 +484,15 @@ code, pre, kbd, samp {
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .markdown-content {
