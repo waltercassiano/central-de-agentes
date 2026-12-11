@@ -626,3 +626,40 @@ code, pre, kbd, samp {
     overflow-x: auto;
   }
 }
+
+@keyframes voiceWaveBar {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.voice-wave-bar {
+  animation: voiceWaveBar 0.9s ease-in-out infinite;
+  transform-origin: center;
+}
+
+@keyframes voiceMicRipple {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+.voice-mic-ripple {
+  animation: voiceMicRipple 1.4s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-wave-bar,
+  .voice-mic-ripple {
+    animation: none;
+  }
+}

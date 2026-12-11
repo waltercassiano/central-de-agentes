@@ -205,6 +205,92 @@ export function extractTranscriptFromEvent(event) {
 }
 
 /**
+ * Joins transcript segments cleanly without duplicating overlapping trailing phrases.
+ */
+export function mergeTranscriptSegments(existingText = '', nextSegment = '') {
+  const existing = typeof existingText === 'string' ? existingText.trim() : '';
+  const next = typeof nextSegment === 'string' ? nextSegment.trim() : '';
+
+  if (!existing) return next;
+  if (!next) return existing;
+
+  if (existing.toLowerCase().endsWith(next.toLowerCase())) {
+    return existing;
+  }
+
+  return `${existing} ${next}`;
+}
+
+/**
+ * Extracts finalized and interim transcript text from a SpeechRecognitionResultEvent.
+ */
+export function extractTranscriptSnapshot(event) {
+  const results = event?.results;
+  if (!results || typeof results.length !== 'number' || results.length === 0) {
+    return { finalText: '', interimText: '', combinedText: '' };
+  }
+
+  const finalChunks = [];
+  const interimChunks = [];
+
+  for (let i = 0; i < results.length; i += 1) {
+    const res = results[i];
+    if (!res) continue;
+    const text = res[0]?.transcript;
+    if (typeof text !== 'string' || !text.trim()) continue;
+    const trimmed = text.trim();
+
+    if (res.isFinal === false) {
+      interimChunks.push(trimmed);
+    } else {
+      const prev = finalChunks[finalChunks.length - 1];
+      if (!prev || prev.toLowerCase() !== trimmed.toLowerCase()) {
+        finalChunks.push(trimmed);
+      }
+    }
+  }
+
+  const finalText = finalChunks.join(' ').trim();
+  const interimText = interimChunks.join(' ').trim();
+  const combinedText = mergeTranscriptSegments(finalText, interimText);
+
+  return { finalText, interimText, combinedText };
+}
+
+/**
+ * Formats an elapsed duration in seconds as MM:SS.
+ */
+export function formatVoiceDuration(totalSeconds = 0) {
+  const safeSeconds =
+    typeof totalSeconds === 'number' && Number.isFinite(totalSeconds) && totalSeconds > 0
+      ? Math.floor(totalSeconds)
+      : 0;
+  const mins = Math.floor(safeSeconds / 60);
+  const secs = safeSeconds % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+/**
+ * Performs a read-only check of microphone permission state via Permissions API.
+ */
+export async function checkMicrophonePermissionState(
+  nav = typeof navigator !== 'undefined' ? navigator : null
+) {
+  try {
+    if (nav?.permissions && typeof nav.permissions.query === 'function') {
+      const status = await nav.permissions.query({ name: 'microphone' });
+      const state = status?.state;
+      if (state === 'granted' || state === 'denied' || state === 'prompt') {
+        return state;
+      }
+    }
+  } catch {
+    // Some browsers throw when querying 'microphone'
+  }
+  return 'unknown';
+}
+
+/**
  * Maps Web Speech API error codes and security context issues into clear PT-BR guidance.
  */
 export function mapSpeechRecognitionError(errorCode, { isSecureContext = true } = {}) {
@@ -286,15 +372,25 @@ export async function ensureMicrophonePermission(
 /**
  * Creates a configured SpeechRecognition instance, or returns null if unsupported.
  */
-export function createSpeechRecognition({ onStart, onEnd, onError, onResult }) {
+export function createSpeechRecognition({
+  lang = 'pt-BR',
+  continuous = false,
+  interimResults,
+  onStart,
+  onEnd,
+  onError,
+  onResult,
+  onSnapshot,
+}) {
   if (typeof window === 'undefined') return null;
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) return null;
 
   const recognition = new SpeechRecognition();
-  recognition.lang = 'pt-BR';
-  recognition.continuous = false;
-  recognition.interimResults = false;
+  recognition.lang = lang;
+  recognition.continuous = Boolean(continuous);
+  recognition.interimResults =
+    interimResults !== undefined ? Boolean(interimResults) : Boolean(onSnapshot);
 
   recognition.onstart = onStart;
   recognition.onend = onEnd;
@@ -302,8 +398,13 @@ export function createSpeechRecognition({ onStart, onEnd, onError, onResult }) {
     onError?.(event?.error || 'unknown', event);
   };
   recognition.onresult = (event) => {
-    const transcript = extractTranscriptFromEvent(event);
-    if (transcript && onResult) onResult(transcript);
+    if (onSnapshot) {
+      onSnapshot(extractTranscriptSnapshot(event), event);
+    }
+    if (onResult) {
+      const transcript = extractTranscriptFromEvent(event);
+      if (transcript) onResult(transcript);
+    }
   };
 
   return recognition;

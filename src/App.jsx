@@ -20,10 +20,14 @@ import {
   getAvailableVoices,
   speakAgentResponse,
   stopSpeaking,
+  isSpeechRecognitionSupported,
   createSpeechRecognition,
   mapSpeechRecognitionError,
   ensureMicrophonePermission,
+  checkMicrophonePermissionState,
+  mergeTranscriptSegments,
 } from './services/voiceService';
+import { VoiceRecorderHud, VoiceMicButton } from './components/VoiceRecorderControls';
 import KanbanBoardView from './components/KanbanBoardView';
 import ConfigModal from './components/ConfigModal';
 import VaultUnlockModal from './components/VaultUnlockModal';
@@ -180,13 +184,32 @@ export function App() {
   const [speakingAgent, setSpeakingAgent] = useState(null);
   const [prefetchingAgent, setPrefetchingAgent] = useState(null);
   const [isListening, setIsListening] = useState(false);
+  const [voiceMode, setVoiceMode] = useState('idle');
+  const [voiceDraft, setVoiceDraft] = useState({ finalText: '', interimText: '' });
+  const [voiceElapsedSeconds, setVoiceElapsedSeconds] = useState(0);
+  const [voiceCancelZone, setVoiceCancelZone] = useState(false);
   const [voiceFeedback, setVoiceFeedback] = useState(null);
 
   const mcpClientRef = useRef(null);
   const activeAbortControllersRef = useRef(new Set());
   const recognitionRef = useRef(null);
-  const voiceManualStopRef = useRef(false);
   const micPermissionGrantedRef = useRef(false);
+  const voiceSessionIdRef = useRef(0);
+  const voiceModeRef = useRef('idle');
+  const voicePressStartedAtRef = useRef(0);
+  const voicePointerStartXRef = useRef(0);
+  const voicePointerIdRef = useRef(null);
+  const voiceHoldingRef = useRef(false);
+  const voiceCancelZoneRef = useRef(false);
+  const voiceStopRequestedRef = useRef(false);
+  const voiceCancelledRef = useRef(false);
+  const voiceAccumulatedFinalRef = useRef('');
+  const voiceCurrentFinalRef = useRef('');
+  const voiceCurrentInterimRef = useRef('');
+  const voiceFinalizeTimerRef = useRef(null);
+  const voiceDurationIntervalRef = useRef(null);
+  const voiceAutoRestartTimerRef = useRef(null);
+  const voiceAutoRestartCountRef = useRef(0);
   const stopRequestedRef = useRef(false);
   const activeTaskIdsRef = useRef(new Set());
 
@@ -660,82 +683,212 @@ export function App() {
     });
   };
 
-  const toggleVoiceRecognition = async () => {
-    if (isListening) {
-      voiceManualStopRef.current = true;
-      try {
-        recognitionRef.current?.stop();
-      } catch {
-        // Ignore stop errors if recognition already ended
-      }
-      recognitionRef.current = null;
-      setIsListening(false);
-      setVoiceFeedback(null);
-      return;
-    }
-
-    setVoiceFeedback(null);
-    voiceManualStopRef.current = false;
-
-    if (typeof window !== 'undefined' && window.isSecureContext === false) {
-      setVoiceFeedback({
-        type: 'error',
-        message: mapSpeechRecognitionError('not-allowed', { isSecureContext: false }),
-      });
-      return;
-    }
-
-    // Release active TTS audio focus before starting microphone capture (critical on Android Chrome)
-    stopSpeaking();
-
-    if (!micPermissionGrantedRef.current) {
-      const perm = await ensureMicrophonePermission();
-      if (!perm.granted) {
-        setVoiceFeedback({
-          type: 'error',
-          message: mapSpeechRecognitionError(perm.errorCode || 'not-allowed', {
-            isSecureContext: typeof window !== 'undefined' ? window.isSecureContext !== false : true,
-          }),
-        });
-        return;
-      }
-      if (perm.state === 'granted') {
+  useEffect(() => {
+    let mounted = true;
+    checkMicrophonePermissionState().then((state) => {
+      if (mounted && state === 'granted') {
         micPermissionGrantedRef.current = true;
       }
-    }
+    });
 
+    return () => {
+      mounted = false;
+      clearTimeout(voiceFinalizeTimerRef.current);
+      clearTimeout(voiceAutoRestartTimerRef.current);
+      clearInterval(voiceDurationIntervalRef.current);
+      try {
+        recognitionRef.current?.abort();
+      } catch {
+        // Ignore cleanup errors on unmount
+      }
+      recognitionRef.current = null;
+    };
+  }, []);
+
+  const triggerVoiceHaptic = (pattern) => {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(pattern);
+      } catch {
+        // Ignore haptics errors on unsupported devices
+      }
+    }
+  };
+
+  const clearVoiceTimers = () => {
+    clearTimeout(voiceFinalizeTimerRef.current);
+    voiceFinalizeTimerRef.current = null;
+    clearTimeout(voiceAutoRestartTimerRef.current);
+    voiceAutoRestartTimerRef.current = null;
+    clearInterval(voiceDurationIntervalRef.current);
+    voiceDurationIntervalRef.current = null;
+  };
+
+  const resetVoiceSession = () => {
+    voiceSessionIdRef.current += 1;
+    clearVoiceTimers();
+    recognitionRef.current = null;
+    voiceModeRef.current = 'idle';
+    voiceHoldingRef.current = false;
+    voicePointerIdRef.current = null;
+    voiceCancelZoneRef.current = false;
+    voiceStopRequestedRef.current = false;
+    voiceCancelledRef.current = false;
+    voiceAccumulatedFinalRef.current = '';
+    voiceCurrentFinalRef.current = '';
+    voiceCurrentInterimRef.current = '';
+    voiceAutoRestartCountRef.current = 0;
+
+    setVoiceMode('idle');
+    setIsListening(false);
+    setVoiceDraft({ finalText: '', interimText: '' });
+    setVoiceElapsedSeconds(0);
+    setVoiceCancelZone(false);
+  };
+
+  const commitAndResetVoiceSession = () => {
+    const committed = mergeTranscriptSegments(
+      mergeTranscriptSegments(voiceAccumulatedFinalRef.current, voiceCurrentFinalRef.current),
+      voiceCurrentInterimRef.current
+    );
+
+    resetVoiceSession();
+
+    if (committed) {
+      setUserInput((prev) => mergeTranscriptSegments(prev, committed));
+      triggerVoiceHaptic(12);
+    } else {
+      setVoiceFeedback({
+        type: 'info',
+        message: 'Nenhuma fala captada. Segure o microfone enquanto fala e solte ao terminar.',
+      });
+    }
+  };
+
+  const finishVoiceSession = () => {
+    if (voiceModeRef.current === 'idle' || voiceModeRef.current === 'finalizing') return;
+
+    voiceStopRequestedRef.current = true;
+    voiceModeRef.current = 'finalizing';
+    setVoiceMode('finalizing');
+
+    clearTimeout(voiceAutoRestartTimerRef.current);
+    voiceAutoRestartTimerRef.current = null;
+
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        commitAndResetVoiceSession();
+        return;
+      }
+      clearTimeout(voiceFinalizeTimerRef.current);
+      voiceFinalizeTimerRef.current = setTimeout(() => {
+        commitAndResetVoiceSession();
+      }, 1000);
+    } else {
+      commitAndResetVoiceSession();
+    }
+  };
+
+  const cancelVoiceSession = () => {
+    voiceCancelledRef.current = true;
+    voiceStopRequestedRef.current = true;
+    try {
+      recognitionRef.current?.abort();
+    } catch {
+      // Ignore abort errors
+    }
+    resetVoiceSession();
+    triggerVoiceHaptic([15, 30, 15]);
+  };
+
+  const startRecognitionInstance = (sessionId) => {
+    if (sessionId !== voiceSessionIdRef.current) return;
+
+    const isSecure = typeof window !== 'undefined' ? window.isSecureContext !== false : true;
     const recognition = createSpeechRecognition({
+      continuous: false,
+      interimResults: true,
       onStart: () => {
+        if (sessionId !== voiceSessionIdRef.current) return;
         setIsListening(true);
         setVoiceFeedback(null);
       },
-      onEnd: () => {
-        recognitionRef.current = null;
-        setIsListening(false);
+      onSnapshot: (snapshot) => {
+        if (sessionId !== voiceSessionIdRef.current) return;
+        voiceCurrentFinalRef.current = snapshot.finalText;
+        voiceCurrentInterimRef.current = snapshot.interimText;
+        setVoiceDraft({
+          finalText: mergeTranscriptSegments(voiceAccumulatedFinalRef.current, snapshot.finalText),
+          interimText: snapshot.interimText,
+        });
       },
       onError: (errorCode) => {
-        recognitionRef.current = null;
-        setIsListening(false);
-        if (voiceManualStopRef.current && errorCode === 'aborted') {
+        if (sessionId !== voiceSessionIdRef.current) return;
+        if (voiceCancelledRef.current || errorCode === 'aborted') return;
+
+        const stillRecording =
+          (voiceHoldingRef.current || voiceModeRef.current === 'locked') &&
+          !voiceStopRequestedRef.current;
+
+        if (errorCode === 'no-speech' && stillRecording) {
           return;
         }
-        const message = mapSpeechRecognitionError(errorCode, {
-          isSecureContext: typeof window !== 'undefined' ? window.isSecureContext !== false : true,
-        });
+
+        voiceCancelledRef.current = true;
+        resetVoiceSession();
+        const message = mapSpeechRecognitionError(errorCode, { isSecureContext: isSecure });
         if (message) {
           setVoiceFeedback({ type: 'error', message });
         }
       },
-      onResult: (transcript) => {
-        setVoiceFeedback(null);
-        setUserInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      onEnd: () => {
+        if (sessionId !== voiceSessionIdRef.current) return;
+        recognitionRef.current = null;
+
+        if (voiceCancelledRef.current) {
+          resetVoiceSession();
+          return;
+        }
+
+        if (voiceStopRequestedRef.current || voiceModeRef.current === 'finalizing') {
+          commitAndResetVoiceSession();
+          return;
+        }
+
+        const flushed = mergeTranscriptSegments(
+          voiceCurrentFinalRef.current,
+          voiceCurrentInterimRef.current
+        );
+        if (flushed) {
+          voiceAccumulatedFinalRef.current = mergeTranscriptSegments(
+            voiceAccumulatedFinalRef.current,
+            flushed
+          );
+        }
+        voiceCurrentFinalRef.current = '';
+        voiceCurrentInterimRef.current = '';
+
+        const stillRecording = voiceHoldingRef.current || voiceModeRef.current === 'locked';
+        if (stillRecording && voiceAutoRestartCountRef.current < 12) {
+          voiceAutoRestartCountRef.current += 1;
+          clearTimeout(voiceAutoRestartTimerRef.current);
+          voiceAutoRestartTimerRef.current = setTimeout(() => {
+            startRecognitionInstance(sessionId);
+          }, 80);
+          return;
+        }
+
+        commitAndResetVoiceSession();
       },
     });
 
     if (!recognition) {
+      resetVoiceSession();
       setVoiceFeedback({
         type: 'error',
-        message: mapSpeechRecognitionError('unsupported'),
+        message: mapSpeechRecognitionError('unsupported', { isSecureContext: isSecure }),
       });
       return;
     }
@@ -744,8 +897,7 @@ export function App() {
     try {
       recognition.start();
     } catch (err) {
-      recognitionRef.current = null;
-      setIsListening(false);
+      resetVoiceSession();
       const code =
         err?.name === 'NotAllowedError'
           ? 'not-allowed'
@@ -754,10 +906,193 @@ export function App() {
           : err?.name || 'start-failed';
       setVoiceFeedback({
         type: 'error',
-        message: mapSpeechRecognitionError(code, {
-          isSecureContext: typeof window !== 'undefined' ? window.isSecureContext !== false : true,
-        }),
+        message: mapSpeechRecognitionError(code, { isSecureContext: isSecure }),
       });
+    }
+  };
+
+  const startVoiceSession = async (initialMode = 'hold') => {
+    const isSecure = typeof window !== 'undefined' ? window.isSecureContext !== false : true;
+    if (!isSecure) {
+      resetVoiceSession();
+      setVoiceFeedback({
+        type: 'error',
+        message: mapSpeechRecognitionError('not-allowed', { isSecureContext: false }),
+      });
+      return;
+    }
+
+    if (!isSpeechRecognitionSupported()) {
+      resetVoiceSession();
+      setVoiceFeedback({
+        type: 'error',
+        message: mapSpeechRecognitionError('unsupported', { isSecureContext: isSecure }),
+      });
+      return;
+    }
+
+    // Release active TTS audio focus before starting microphone capture (critical on Android Chrome)
+    stopSpeaking();
+
+    const sessionId = ++voiceSessionIdRef.current;
+    voiceStopRequestedRef.current = false;
+    voiceCancelledRef.current = false;
+    voiceAccumulatedFinalRef.current = '';
+    voiceCurrentFinalRef.current = '';
+    voiceCurrentInterimRef.current = '';
+    voiceAutoRestartCountRef.current = 0;
+    voiceCancelZoneRef.current = false;
+    voiceModeRef.current = initialMode;
+
+    setVoiceCancelZone(false);
+    setVoiceMode(initialMode);
+    setVoiceDraft({ finalText: '', interimText: '' });
+    setVoiceElapsedSeconds(0);
+    setVoiceFeedback(null);
+
+    if (!micPermissionGrantedRef.current) {
+      const perm = await ensureMicrophonePermission();
+      if (sessionId !== voiceSessionIdRef.current) return;
+
+      if (!perm.granted) {
+        resetVoiceSession();
+        setVoiceFeedback({
+          type: 'error',
+          message: mapSpeechRecognitionError(perm.errorCode || 'not-allowed', {
+            isSecureContext: isSecure,
+          }),
+        });
+        return;
+      }
+
+      if (perm.state === 'granted') {
+        micPermissionGrantedRef.current = true;
+      }
+
+      if (initialMode === 'hold' && !voiceHoldingRef.current) {
+        resetVoiceSession();
+        setVoiceFeedback({
+          type: 'info',
+          message: 'Microfone liberado! Segure o botão para falar e solte para inserir no prompt.',
+        });
+        return;
+      }
+    }
+
+    clearInterval(voiceDurationIntervalRef.current);
+    const startedAt = Date.now();
+    voiceDurationIntervalRef.current = setInterval(() => {
+      setVoiceElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    }, 500);
+
+    triggerVoiceHaptic(18);
+    startRecognitionInstance(sessionId);
+  };
+
+  const handleMicPointerDown = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (voiceModeRef.current === 'locked') {
+      finishVoiceSession();
+      return;
+    }
+    if (voiceModeRef.current !== 'idle') return;
+
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors
+    }
+
+    voicePointerIdRef.current = e.pointerId;
+    voiceHoldingRef.current = true;
+    voicePressStartedAtRef.current = Date.now();
+    voicePointerStartXRef.current = e.clientX;
+    voiceCancelZoneRef.current = false;
+    startVoiceSession('hold');
+  };
+
+  const handleMicPointerMove = (e) => {
+    if (
+      voiceModeRef.current !== 'hold' ||
+      !voiceHoldingRef.current ||
+      e.pointerId !== voicePointerIdRef.current
+    ) {
+      return;
+    }
+
+    const shouldCancel = e.clientX - voicePointerStartXRef.current < -64;
+    if (shouldCancel !== voiceCancelZoneRef.current) {
+      voiceCancelZoneRef.current = shouldCancel;
+      setVoiceCancelZone(shouldCancel);
+      if (shouldCancel) {
+        triggerVoiceHaptic(15);
+      }
+    }
+  };
+
+  const handleMicPointerUp = (e) => {
+    if (e.pointerId !== voicePointerIdRef.current) return;
+    try {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore release errors
+    }
+
+    voiceHoldingRef.current = false;
+    voicePointerIdRef.current = null;
+
+    if (voiceModeRef.current !== 'hold') return;
+
+    if (voiceCancelZoneRef.current) {
+      cancelVoiceSession();
+      return;
+    }
+
+    const elapsedMs = Date.now() - voicePressStartedAtRef.current;
+    if (elapsedMs < 300) {
+      voiceModeRef.current = 'locked';
+      setVoiceMode('locked');
+      return;
+    }
+
+    finishVoiceSession();
+  };
+
+  const handleMicPointerCancel = (e) => {
+    if (e.pointerId !== voicePointerIdRef.current) return;
+    voiceHoldingRef.current = false;
+    voicePointerIdRef.current = null;
+
+    if (voiceModeRef.current !== 'hold') return;
+
+    if (voiceCancelZoneRef.current) {
+      cancelVoiceSession();
+      return;
+    }
+
+    const hasDraft = Boolean(
+      voiceAccumulatedFinalRef.current ||
+        voiceCurrentFinalRef.current ||
+        voiceCurrentInterimRef.current
+    );
+    if (hasDraft) {
+      finishVoiceSession();
+    } else {
+      cancelVoiceSession();
+    }
+  };
+
+  const handleMicKeyDown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (voiceModeRef.current === 'idle') {
+        startVoiceSession('locked');
+      } else {
+        finishVoiceSession();
+      }
+    } else if (e.key === 'Escape' && voiceModeRef.current !== 'idle') {
+      e.preventDefault();
+      cancelVoiceSession();
     }
   };
 
@@ -4057,32 +4392,17 @@ export function App() {
             <div ref={chatEndRef} />
           </div>
 
-          {(isListening || voiceFeedback) && (
-            <div
-              role={voiceFeedback?.type === 'error' ? 'alert' : 'status'}
-              className={`px-3 py-1.5 border-t text-[0.725rem] flex items-center justify-between gap-2 ${
-                isListening
-                  ? 'bg-emerald-950/60 border-emerald-700/60 text-emerald-200'
-                  : 'bg-amber-950/70 border-amber-700/60 text-amber-200'
-              }`}
-            >
-              <span className="leading-snug">
-                {isListening
-                  ? '🎙️ Ouvindo... fale agora e toque no microfone para parar.'
-                  : `⚠️ ${voiceFeedback.message}`}
-              </span>
-              {!isListening && voiceFeedback && (
-                <button
-                  type="button"
-                  onClick={() => setVoiceFeedback(null)}
-                  aria-label="Fechar aviso do microfone"
-                  className="px-1.5 py-0.5 rounded hover:bg-black/20 text-amber-300 shrink-0"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-          )}
+          <VoiceRecorderHud
+            mode={voiceMode}
+            isListening={isListening}
+            elapsedSeconds={voiceElapsedSeconds}
+            draft={voiceDraft}
+            isCancelZone={voiceCancelZone}
+            feedback={voiceFeedback}
+            onConfirm={finishVoiceSession}
+            onCancel={cancelVoiceSession}
+            onDismissFeedback={() => setVoiceFeedback(null)}
+          />
 
           <div className="p-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:p-3 bg-surface-panel border-t border-slate-800/80 flex flex-col md:flex-row md:items-end gap-2">
             <div className="w-full md:flex-1 relative bg-surface-elevated rounded-xl border border-slate-700/60 focus-within:border-purple-500 transition-all flex flex-col">
@@ -4108,19 +4428,16 @@ export function App() {
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end shrink-0">
-              <button
-                type="button"
-                onClick={toggleVoiceRecognition}
-                aria-pressed={isListening}
-                className={`p-2 rounded-xl border transition-all min-h-[38px] sm:min-h-[42px] ${
-                  isListening
-                    ? 'bg-red-600/25 border-red-500 text-red-300 animate-pulse'
-                    : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:text-slate-100 hover:border-purple-500/60'
-                }`}
-                title={isListening ? 'Parar escuta do microfone' : 'Falar por voz (ditar mensagem)'}
-              >
-                🎙️
-              </button>
+              <VoiceMicButton
+                mode={voiceMode}
+                isListening={isListening}
+                isCancelZone={voiceCancelZone}
+                onPointerDown={handleMicPointerDown}
+                onPointerMove={handleMicPointerMove}
+                onPointerUp={handleMicPointerUp}
+                onPointerCancel={handleMicPointerCancel}
+                onKeyDown={handleMicKeyDown}
+              />
 
               {(loading || Boolean(speakingAgent)) && !isAutoLooping ? (
                 <button

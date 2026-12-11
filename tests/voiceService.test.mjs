@@ -4,6 +4,10 @@ import assert from 'node:assert/strict';
 import {
   isSpeechRecognitionSupported,
   extractTranscriptFromEvent,
+  extractTranscriptSnapshot,
+  mergeTranscriptSegments,
+  formatVoiceDuration,
+  checkMicrophonePermissionState,
   mapSpeechRecognitionError,
   ensureMicrophonePermission,
 } from '../src/services/voiceService.js';
@@ -95,4 +99,76 @@ test('ensureMicrophonePermission trata granted, denied, prompt com getUserMedia 
     },
   });
   assert.deepEqual(resNotFound, { granted: false, state: 'error', errorCode: 'audio-capture' });
+});
+
+test('extractTranscriptSnapshot separa final e interim e evita duplicacao consecutiva', () => {
+  assert.deepEqual(extractTranscriptSnapshot(null), {
+    finalText: '',
+    interimText: '',
+    combinedText: '',
+  });
+  assert.deepEqual(extractTranscriptSnapshot({ results: [] }), {
+    finalText: '',
+    interimText: '',
+    combinedText: '',
+  });
+
+  const mixed = {
+    results: [
+      Object.assign([{ transcript: 'criar tarefa' }], { isFinal: true }),
+      Object.assign([{ transcript: 'Criar Tarefa' }], { isFinal: true }),
+      Object.assign([{ transcript: 'no kanban' }], { isFinal: true }),
+      Object.assign([{ transcript: 'para o agente' }], { isFinal: false }),
+    ],
+  };
+
+  assert.deepEqual(extractTranscriptSnapshot(mixed), {
+    finalText: 'criar tarefa no kanban',
+    interimText: 'para o agente',
+    combinedText: 'criar tarefa no kanban para o agente',
+  });
+});
+
+test('mergeTranscriptSegments junta trechos com espaco limpo e suprime repeticao final', () => {
+  assert.equal(mergeTranscriptSegments('', 'oi'), 'oi');
+  assert.equal(mergeTranscriptSegments('oi  ', ''), 'oi');
+  assert.equal(mergeTranscriptSegments('olá agentes', 'revisar rota'), 'olá agentes revisar rota');
+  assert.equal(
+    mergeTranscriptSegments('criar tarefa agora', 'Agora'),
+    'criar tarefa agora'
+  );
+});
+
+test('formatVoiceDuration formata segundos em MM:SS tratando valores invalidos', () => {
+  assert.equal(formatVoiceDuration(0), '00:00');
+  assert.equal(formatVoiceDuration(7), '00:07');
+  assert.equal(formatVoiceDuration(65), '01:05');
+  assert.equal(formatVoiceDuration(-5), '00:00');
+  assert.equal(formatVoiceDuration(NaN), '00:00');
+});
+
+test('checkMicrophonePermissionState consulta estado sem disparar getUserMedia', async () => {
+  assert.equal(
+    await checkMicrophonePermissionState({ permissions: { query: async () => ({ state: 'granted' }) } }),
+    'granted'
+  );
+  assert.equal(
+    await checkMicrophonePermissionState({ permissions: { query: async () => ({ state: 'denied' }) } }),
+    'denied'
+  );
+  assert.equal(
+    await checkMicrophonePermissionState({ permissions: { query: async () => ({ state: 'prompt' }) } }),
+    'prompt'
+  );
+  assert.equal(await checkMicrophonePermissionState({}), 'unknown');
+  assert.equal(
+    await checkMicrophonePermissionState({
+      permissions: {
+        query: async () => {
+          throw new Error('unsupported');
+        },
+      },
+    }),
+    'unknown'
+  );
 });
