@@ -28,6 +28,7 @@ import KanbanBoardView from './components/KanbanBoardView';
 import ConfigModal from './components/ConfigModal';
 import VaultUnlockModal from './components/VaultUnlockModal';
 import AppearancePopover from './components/AppearancePopover';
+import BrandLogo from './components/BrandLogo';
 import {
   DEFAULT_APPEARANCE,
   loadAppearanceFromStorage,
@@ -3329,9 +3330,7 @@ export function App() {
       {/* 1. TOPO DA APLICAÇÃO */}
       <header className="min-h-12 py-1.5 md:py-0 md:h-12 bg-surface-panel border-b border-slate-800/80 px-2.5 sm:px-4 flex flex-wrap md:flex-nowrap items-center justify-between shrink-0 gap-2">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <div className="w-7 h-7 rounded-md bg-gradient-to-tr from-purple-600 to-blue-500 flex items-center justify-center font-bold text-white text-xs shadow-lg shrink-0">
-            AI
-          </div>
+          <BrandLogo className="w-7 h-7 rounded-lg shadow-lg shadow-purple-900/30 shrink-0" />
           <div className="min-w-0">
             <h1 className="text-xs sm:text-sm font-bold text-slate-100 leading-none truncate">
               Central de Agentes

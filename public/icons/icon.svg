@@ -1,10 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="g" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#7c3aed"/>
-      <stop offset="100%" stop-color="#2563eb"/>
+    <linearGradient id="bg" x1="6" y1="58" x2="58" y2="6" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e1b4b"/>
+      <stop offset="52%" stop-color="#6d28d9"/>
+      <stop offset="100%" stop-color="#0891b2"/>
+    </linearGradient>
+    <linearGradient id="arc" x1="12" y1="12" x2="50" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f5d0fe"/>
+      <stop offset="50%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#a5f3fc"/>
     </linearGradient>
   </defs>
-  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#g)"/>
-  <text x="256" y="316" text-anchor="middle" fill="#ffffff" font-family="Inter, system-ui, sans-serif" font-weight="800" font-size="216" letter-spacing="-8">AI</text>
+  <rect width="64" height="64" rx="15" fill="url(#bg)"/>
+  <rect x="1" y="1" width="62" height="62" rx="14" stroke="rgba(255,255,255,0.2)" stroke-width="1.5"/>
+  <path d="M32 32 L47 19 M32 32 L47 45 M32 32 L13.5 32" stroke="rgba(255,255,255,0.58)" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M45.5 19.5 A19 19 0 1 0 45.5 44.5" stroke="url(#arc)" stroke-width="4.6" stroke-linecap="round"/>
+  <circle cx="47" cy="19" r="4.3" fill="#67e8f9"/>
+  <circle cx="47" cy="45" r="4.3" fill="#6ee7b7"/>
+  <circle cx="13.5" cy="32" r="4" fill="#f5d0fe"/>
+  <circle cx="32" cy="32" r="9.2" fill="rgba(255,255,255,0.22)"/>
+  <circle cx="32" cy="32" r="5.6" fill="#ffffff"/>
 </svg>

@@ -7,6 +7,7 @@ import {
 import { copyTextToClipboard } from '../utils/clipboard';
 import PassphraseStrengthMeter from './PassphraseStrengthMeter';
 import AppearancePopover from './AppearancePopover';
+import BrandLogo from './BrandLogo';
 
 const BACKOFF_SECONDS = [2, 4, 8, 15];
 
@@ -166,9 +167,7 @@ export default function VaultUnlockModal({
           </div>
         )}
         <div className="flex flex-col items-center text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-purple-600 via-fuchsia-600 to-cyan-500 flex items-center justify-center text-white font-black text-lg shadow-lg shadow-purple-700/30">
-            AI
-          </div>
+          <BrandLogo className="w-12 h-12 rounded-2xl shadow-lg shadow-purple-700/30" />
           <div>
             <h1 className="font-bold text-base text-slate-100 tracking-tight">
               Central de Agentes
