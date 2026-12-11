@@ -232,6 +232,58 @@ export function mapSpeechRecognitionError(errorCode, { isSecureContext = true } 
 }
 
 /**
+ * Explicitly checks and requests microphone permission via Permissions API and getUserMedia
+ * so Chrome Android registers the Microphone permission in Site Settings before SpeechRecognition.
+ */
+export async function ensureMicrophonePermission(
+  nav = typeof navigator !== 'undefined' ? navigator : null
+) {
+  try {
+    if (nav?.permissions && typeof nav.permissions.query === 'function') {
+      const status = await nav.permissions.query({ name: 'microphone' });
+      if (status?.state === 'granted') {
+        return { granted: true, state: 'granted' };
+      }
+      if (status?.state === 'denied') {
+        return { granted: false, state: 'denied', errorCode: 'not-allowed' };
+      }
+    }
+  } catch {
+    // Some browsers throw when querying 'microphone'; fall through to getUserMedia
+  }
+
+  if (nav?.mediaDevices && typeof nav.mediaDevices.getUserMedia === 'function') {
+    try {
+      const stream = await nav.mediaDevices.getUserMedia({ audio: true });
+      if (stream && typeof stream.getTracks === 'function') {
+        stream.getTracks().forEach((track) => {
+          try {
+            track.stop();
+          } catch {
+            // Ignore track stop errors
+          }
+        });
+      }
+      return { granted: true, state: 'granted' };
+    } catch (err) {
+      const name = err?.name || '';
+      const errorCode =
+        name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError'
+          ? 'not-allowed'
+          : name === 'NotFoundError' ||
+            name === 'DevicesNotFoundError' ||
+            name === 'NotReadableError' ||
+            name === 'TrackStartError'
+          ? 'audio-capture'
+          : name || 'not-allowed';
+      return { granted: false, state: 'error', errorCode };
+    }
+  }
+
+  return { granted: true, state: 'unknown' };
+}
+
+/**
  * Creates a configured SpeechRecognition instance, or returns null if unsupported.
  */
 export function createSpeechRecognition({ onStart, onEnd, onError, onResult }) {

@@ -33,7 +33,19 @@ function createMemoryStorage(initial = {}) {
 
 function createFakeDocument() {
   const props = new Map();
+  let themeColor = '#090d16';
+  const metaTag = {
+    setAttribute(name, value) {
+      if (name === 'content') themeColor = value;
+    },
+    getAttribute(name) {
+      return name === 'content' ? themeColor : null;
+    },
+  };
   return {
+    querySelector(selector) {
+      return selector === 'meta[name="theme-color"]' ? metaTag : null;
+    },
     documentElement: {
       dataset: {},
       style: {
@@ -182,6 +194,7 @@ test('applyAppearanceToDocument aplica atributos, tamanho base, stacks e colorSc
   assert.equal(doc.documentElement.style.getPropertyValue('--app-font-sans'), getFontStackUi('ibm-plex'));
   assert.equal(doc.documentElement.style.getPropertyValue('--app-font-mono'), getFontStackMono('fira-code'));
   assert.equal(doc.documentElement.style.colorScheme, 'light');
+  assert.equal(doc.querySelector('meta[name="theme-color"]').getAttribute('content'), '#ffffff');
 
   const darkResult = applyAppearanceToDocument(
     { theme: 'high-contrast', fontUi: 'inter', fontMono: 'jetbrains-mono', fontSize: 'sm' },
@@ -193,6 +206,7 @@ test('applyAppearanceToDocument aplica atributos, tamanho base, stacks e colorSc
   assert.equal(doc.documentElement.dataset.themePreference, 'high-contrast');
   assert.equal(doc.documentElement.style.fontSize, '14.5px');
   assert.equal(doc.documentElement.style.colorScheme, 'dark');
+  assert.equal(doc.querySelector('meta[name="theme-color"]').getAttribute('content'), '#0a0a0a');
 });
 
 test('subscribeToSystemTheme escuta mudancas de matchMedia e remove listener ao cancelar', () => {

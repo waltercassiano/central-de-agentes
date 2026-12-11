@@ -25,6 +25,13 @@
     'high-contrast': true,
     system: true,
   };
+  var THEME_COLORS = {
+    midnight: '#090d16',
+    dark: '#171a21',
+    light: '#ffffff',
+    nord: '#2e3440',
+    'high-contrast': '#0a0a0a',
+  };
 
   try {
     var storedTheme = localStorage.getItem('cfg_theme');
@@ -51,6 +58,10 @@
     root.style.setProperty('--app-font-sans', UI_STACKS[fontUi]);
     root.style.setProperty('--app-font-mono', MONO_STACKS[fontMono]);
     root.style.colorScheme = effectiveTheme === 'light' ? 'light' : 'dark';
+    var metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme && THEME_COLORS[effectiveTheme]) {
+      metaTheme.setAttribute('content', THEME_COLORS[effectiveTheme]);
+    }
   } catch (e) {
     // Fallback gracefully when storage is inaccessible
   }

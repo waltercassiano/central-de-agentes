@@ -22,6 +22,7 @@ import {
   stopSpeaking,
   createSpeechRecognition,
   mapSpeechRecognitionError,
+  ensureMicrophonePermission,
 } from './services/voiceService';
 import KanbanBoardView from './components/KanbanBoardView';
 import ConfigModal from './components/ConfigModal';
@@ -112,6 +113,7 @@ export function App() {
   );
   const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false);
   const [showMobileChatControls, setShowMobileChatControls] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
   const headerMenuRef = useRef(null);
   const [debateTopic, setDebateTopic] = useState('');
 
@@ -183,6 +185,7 @@ export function App() {
   const activeAbortControllersRef = useRef(new Set());
   const recognitionRef = useRef(null);
   const voiceManualStopRef = useRef(false);
+  const micPermissionGrantedRef = useRef(false);
   const stopRequestedRef = useRef(false);
   const activeTaskIdsRef = useRef(new Set());
 
@@ -235,6 +238,34 @@ export function App() {
   const handleResetAppearance = useCallback(() => {
     setAppearance(saveAppearanceToStorage(DEFAULT_APPEARANCE));
   }, []);
+
+  useEffect(() => {
+    const handleBeforeInstallPrompt = (event) => {
+      event.preventDefault();
+      setDeferredInstallPrompt(event);
+    };
+    const handleAppInstalled = () => {
+      setDeferredInstallPrompt(null);
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, []);
+
+  const handleInstallApp = useCallback(async () => {
+    if (!deferredInstallPrompt) return;
+    try {
+      await deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice;
+    } catch {
+      // Ignore install prompt cancellations
+    } finally {
+      setDeferredInstallPrompt(null);
+    }
+  }, [deferredInstallPrompt]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -628,7 +659,7 @@ export function App() {
     });
   };
 
-  const toggleVoiceRecognition = () => {
+  const toggleVoiceRecognition = async () => {
     if (isListening) {
       voiceManualStopRef.current = true;
       try {
@@ -655,6 +686,22 @@ export function App() {
 
     // Release active TTS audio focus before starting microphone capture (critical on Android Chrome)
     stopSpeaking();
+
+    if (!micPermissionGrantedRef.current) {
+      const perm = await ensureMicrophonePermission();
+      if (!perm.granted) {
+        setVoiceFeedback({
+          type: 'error',
+          message: mapSpeechRecognitionError(perm.errorCode || 'not-allowed', {
+            isSecureContext: typeof window !== 'undefined' ? window.isSecureContext !== false : true,
+          }),
+        });
+        return;
+      }
+      if (perm.state === 'granted') {
+        micPermissionGrantedRef.current = true;
+      }
+    }
 
     const recognition = createSpeechRecognition({
       onStart: () => {
@@ -3385,6 +3432,16 @@ export function App() {
             >
               📥 Exportar
             </button>
+            {deferredInstallPrompt && (
+              <button
+                type="button"
+                onClick={handleInstallApp}
+                title="Instalar aplicativo no dispositivo (PWA)"
+                className="flex items-center gap-1.5 px-3 py-1 bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-600/60 rounded-md text-xs font-bold text-emerald-200 transition-colors"
+              >
+                📲 Instalar App
+              </button>
+            )}
           </div>
 
           <a
@@ -3497,6 +3554,19 @@ export function App() {
                 >
                   🔗 GitHub
                 </a>
+                {deferredInstallPrompt && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsHeaderMenuOpen(false);
+                      handleInstallApp();
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-200 font-semibold"
+                  >
+                    📲 Instalar App
+                  </button>
+                )}
                 <button
                   type="button"
                   role="menuitem"

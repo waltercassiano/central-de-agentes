@@ -185,6 +185,7 @@ export const FONT_SIZES = [
 ];
 
 const THEME_IDS = new Set(THEMES.map((t) => t.id));
+const THEME_MAP = new Map(THEMES.map((t) => [t.id, t]));
 const UI_FONT_MAP = new Map(UI_FONTS.map((f) => [f.id, f]));
 const MONO_FONT_MAP = new Map(MONO_FONTS.map((f) => [f.id, f]));
 const FONT_SIZE_MAP = new Map(FONT_SIZES.map((s) => [s.id, s]));
@@ -282,6 +283,14 @@ export function applyAppearanceToDocument(
     root.style.setProperty('--app-font-sans', getFontStackUi(sanitized.fontUi));
     root.style.setProperty('--app-font-mono', getFontStackMono(sanitized.fontMono));
     root.style.colorScheme = effectiveTheme === 'light' ? 'light' : 'dark';
+  }
+
+  if (doc && typeof doc.querySelector === 'function') {
+    const themeColor = THEME_MAP.get(effectiveTheme)?.preview?.panel;
+    const metaTheme = doc.querySelector('meta[name="theme-color"]');
+    if (metaTheme && themeColor && typeof metaTheme.setAttribute === 'function') {
+      metaTheme.setAttribute('content', themeColor);
+    }
   }
 
   return {
