@@ -33,7 +33,7 @@
     "@langchain/openai": "^1.7.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@noble/ciphers": "^2.5.0",
-    "@noble/hashes": "^2.5.0",
+    "@noble/hashes": "^2.5.1",
     "dexie": "^4.4.7",
     "dompurify": "^3.4.17",
     "marked": "^18.1.1",
